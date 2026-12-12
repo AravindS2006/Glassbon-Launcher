@@ -411,7 +411,10 @@ fun HomeScreen(
     }
 
     val hasLinkedLockApp = uiState.linkedLockApp != null
-    val isAdaptiveSettingsFallback = prefs.quickActionMode == QuickActionMode.LOCK_SCREEN && !hasLinkedLockApp
+    val isAdaptiveSettingsFallback = prefs.quickActionMode == QuickActionMode.LOCK_SCREEN &&
+      !hasLinkedLockApp &&
+      !uiState.isAccessibilityLockEnabled &&
+      prefs.accessibilityLockDeclined
 
     // Self-dismissing frosted tip above Power/Settings icon when user skips/dismisses tour before discovering long-press
     val showPowerHoldHint = !showOnboardingPill &&
@@ -451,7 +454,7 @@ fun HomeScreen(
           ) {
             Text(
               text = stringResource(
-                if (hasLinkedLockApp) R.string.power_hold_hint else R.string.power_hold_settings_hint
+                if (isAdaptiveSettingsFallback) R.string.power_hold_settings_hint else R.string.power_hold_hint
               ),
               fontFamily = FunctionalSansFontFamily,
               fontWeight = FontWeight.Medium,
@@ -488,12 +491,13 @@ fun HomeScreen(
       }
     }
 
-    // Bottom-right floating glass button:
-    // - Linked Lock App -> Power icon (Tap = Lock Screen, Hold = Quick Actions)
-    // - No Lock App installed/linked -> Settings gear icon (Tap = Glassbon Preferences, Hold = Quick Actions)
+    // Bottom-right floating glass button (3-tier priority):
+    // 1. Installed/linked Lock App -> Power icon (Tap = Lock App, Hold = Quick Actions)
+    // 2. Accessibility Service active OR not yet declined -> Power icon (Tap = Lock or Disclosure, Hold = Quick Actions)
+    // 3. User declined Accessibility & no Lock App -> Settings gear icon (Tap = Gliss Preferences, Hold = Quick Actions)
     val quickButtonIcon = when (prefs.quickActionMode) {
       QuickActionMode.LOCK_SCREEN -> {
-        if (hasLinkedLockApp) Icons.Rounded.PowerSettingsNew else Icons.Rounded.Settings
+        if (isAdaptiveSettingsFallback) Icons.Rounded.Settings else Icons.Rounded.PowerSettingsNew
       }
       QuickActionMode.QUICK_PANEL -> Icons.Rounded.Tune
       QuickActionMode.DIRECT_SEARCH -> Icons.Rounded.Search

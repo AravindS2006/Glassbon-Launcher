@@ -54,8 +54,9 @@ class GenerateChangelogTest(unittest.TestCase):
         release_date="2026-12-01",
       )
 
-      self.assertIn("Glassbon v2.0.0", notes)
-      self.assertIn("Glassbon-v2.0.0-release.apk", notes)
+      self.assertIn("Gliss Launcher v2.0.0", notes)
+      self.assertIn("Gliss-v2.0.0-release.apk", notes)
+      self.assertIn("Gliss-v2.0.0-release.aab", notes)
       updated = changelog.read_text(encoding="utf-8")
       self.assertIn("### Release Highlights", updated)
 

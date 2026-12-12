@@ -91,6 +91,7 @@ fun SettingsScreen(
   onOpenFavoritesManager: () -> Unit,
   onOpenHiddenApps: () -> Unit,
   onOpenLockAppPicker: () -> Unit,
+  onOpenAccessibilityLockSetup: () -> Unit,
   onOpenLockScreenSettings: () -> Unit,
   onRequestDefaultHome: () -> Unit,
   onStartWalkthrough: () -> Unit,
@@ -358,10 +359,26 @@ fun SettingsScreen(
           NavigationPreferenceRow(
             title = "Linked Lock Screen App",
             subtitle = uiState.linkedLockApp?.let {
-              "Linked to ${it.label} — Power icon active on Home (hold for Quick Actions)"
-            } ?: "No lock app linked — Home button acts as Settings (auto-links on install)",
+              "Linked to ${it.label} — used first (no Accessibility needed)"
+            } ?: "None linked — Gliss auto-detects installed OEM/Lock Screen apps first",
             testTag = "settings_lock_app_row",
             onClick = onOpenLockAppPicker
+          )
+          DividerLine()
+          NavigationPreferenceRow(
+            title = "One-Tap Accessibility Lock",
+            subtitle = when {
+              uiState.linkedLockApp != null ->
+                "Standby — using ${uiState.linkedLockApp.label} first"
+              uiState.isAccessibilityLockEnabled ->
+                "Active — Power button locks screen natively (biometrics preserved)"
+              prefs.accessibilityLockDeclined ->
+                "Declined — bottom button shows Preferences (tap to enable)"
+              else ->
+                "Not enabled — tap to review disclosure & enable one-tap lock"
+            },
+            testTag = "settings_accessibility_lock_row",
+            onClick = onOpenAccessibilityLockSetup
           )
           DividerLine()
           NavigationPreferenceRow(
@@ -374,9 +391,9 @@ fun SettingsScreen(
           NavigationPreferenceRow(
             title = if (uiState.isDefaultLauncher) "Change Default Home App" else "Default Home Application",
             subtitle = if (uiState.isDefaultLauncher) {
-              "Glassbon is active — tap to switch to another launcher"
+              "Gliss Launcher is active — tap to switch to another launcher"
             } else {
-              "Tap to set Glassbon as default Home"
+              "Tap to set Gliss Launcher as default Home"
             },
             testTag = "settings_default_home_row",
             onClick = onRequestDefaultHome
@@ -399,14 +416,14 @@ fun SettingsScreen(
               .testTag("settings_version_info")
           ) {
             Text(
-              text = "Glassbon v${BuildConfig.VERSION_NAME}",
+              text = "Gliss Launcher v${BuildConfig.VERSION_NAME}",
               fontFamily = FunctionalSansFontFamily,
               fontSize = 14.5.sp,
               color = MistColors.OffWhite
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-              text = "Build ${BuildConfig.VERSION_CODE} · Zero manifest permissions",
+              text = "Build ${BuildConfig.VERSION_CODE} · 100% offline · Optional Accessibility Lock",
               fontFamily = FunctionalSansFontFamily,
               fontSize = 12.sp,
               color = MistColors.FrostedGrey

@@ -1,29 +1,24 @@
-# Security & Privacy Policy
+# Security Policy
 
-## Privacy Architecture
+## Privacy & Permission Posture
 
-**Glassbon Launcher** is engineered as a strictly offline, privacy-preserving Android launcher:
+**Gliss Launcher** (`com.gliss.app`) is engineered as a strictly offline, privacy-preserving Android launcher:
 
-- **No Network Access**: The app does **not** declare `android.permission.INTERNET` and sends zero telemetry, analytics, or crash payloads.
-- **Zero Manifest Permissions (`0 <uses-permission>` tags)**:
-  - Custom wallpapers use Android's zero-permission Photo Picker (`ActivityResultContracts.PickVisualMedia`).
-  - Media playback controls use `AudioManager.dispatchMediaKeyEvent(...)`—no `BIND_NOTIFICATION_LISTENER_SERVICE`.
-  - Tactile haptic feedback uses standard view-level `HapticFeedbackConstants`—no `VIBRATE` permission required.
-  - Lock Screen button links cleanly to an installed Android Lock Screen / Screen Off utility app or system security settings—zero `WRITE_SETTINGS`, Accessibility Services (`BIND_ACCESSIBILITY_SERVICE`), `BIND_DEVICE_ADMIN`, `READ_SMS`/`RECEIVE_SMS`, `SYSTEM_ALERT_WINDOW`, or `REQUEST_DELETE_PACKAGES` (uninstalls route safely to system App Info).
+- **Zero network access**: `android.permission.INTERNET` is not declared.
+- **Zero broad storage permissions**: Custom wallpapers use the zero-permission Android Photo Picker (`PickVisualMedia`).
+- **Narrowly scoped optional Accessibility Service**: `GlissLockAccessibilityService` is non-exported (`android:exported="false"`), subscribes to zero accessibility events, sets `android:canRetrieveWindowContent="false"`, and is only offered after an in-app prominent disclosure when no Lock Screen app is installed.
+- **No Device Admin, Notification Listener, or `WRITE_SETTINGS` permissions**.
+- **No secrets or upload keystores** are stored in version control.
 
 ## Supported Versions
 
-| Version | Supported |
-| ------- | --------- |
-| `1.x` (`main`) | Yes |
-| `< 1.0` | No |
+Security and stability fixes are shipped on the latest release tag and `main` branch.
 
 ## Reporting a Vulnerability
 
-If you discover a security or privacy issue—such as unintended permission escalation, keystore/secret exposure, or accessibility scope bugs—please **do not open a public issue**.
+If you discover a security or privacy issue, please do **not** open a public issue. Report it privately via:
 
-Report privately via:
-- GitHub **Security → Advisories → Report a vulnerability** on `AravindS2006/Glassbon-Launcher`, or
-- Email **aravindselvan2006@gmail.com** with reproduction steps and device/Android API details.
+- GitHub **Security → Advisories → Report a vulnerability** on `AravindS2006/Gliss-Launcher`, or
+- Email: `aravindselvan2006@gmail.com`
 
-We aim to acknowledge reports within 48 hours and release a fix or mitigation promptly.
+Include reproduction steps, affected Android version, and expected vs. actual behavior.

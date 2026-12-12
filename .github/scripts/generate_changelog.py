@@ -196,9 +196,9 @@ def build_fallback_body(tag: str) -> str:
   version = normalize_version(tag)
   return "\n".join([
     "### Release Highlights",
-    f"- Packaged **Glassbon {tag}** (version `{version}`) as an R8-minified, Play-Protect clean release APK.",
-    "- Ships with zero manifest `<uses-permission>` declarations and auto-detects installed Android Lock Screen apps with adaptive Preferences fallback.",
-    "- Includes butter-smooth Gaussian alphabet wave focus blur, Ultra-Smooth & Low Power profiles, and sculpted `MistHaptics` tactile feedback.",
+    f"- Packaged **Gliss Launcher {tag}** (`com.gliss.app`, version `{version}`) as R8-minified release APK & Play Store AAB.",
+    "- Smart 3-tier Lock Screen: uses installed Lock Screen apps first, falls back to optional Play-compliant Accessibility Lock, and switches to Preferences on decline.",
+    "- Includes smooth dual-edge curved A–Z navigation, Ultra-Smooth & Low Power profiles, and 100% offline zero-telemetry architecture.",
   ])
 
 
@@ -260,11 +260,12 @@ def generate_release_notes(
     if updated:
       changelog_path.write_text(rebuild_changelog(preamble, sections), encoding="utf-8")
 
-  header = f"## Glassbon {tag}"
-  apk_name = f"Glassbon-{tag}-release.apk"
+  header = f"## Gliss Launcher {tag}"
+  apk_name = f"Gliss-{tag}-release.apk"
+  aab_name = f"Gliss-{tag}-release.aab"
   footer = (
     "---\n"
-    f"**Artifact:** `{apk_name}` (R8-minified, non-debuggable, zero sensitive permissions)"
+    f"**Artifacts:** `{apk_name}` (direct install) · `{aab_name}` (Google Play Console)"
   )
   return f"{header}\n\n{resolved_body}\n\n{footer}\n"
 

@@ -6,9 +6,10 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.os.PowerManager
 import android.net.Uri
+import android.os.PowerManager
 import androidx.compose.runtime.Immutable
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.graphics.AppIconCache
@@ -29,9 +30,9 @@ import com.example.data.preferences.TypographyStyle
 import com.example.data.wallpaper.ProcessedWallpaper
 import com.example.data.wallpaper.WallpaperProcessor
 import com.example.platform.DefaultLauncherHelper
+import com.example.platform.GlissLockAccessibilityService
 import com.example.platform.LockScreenAppHelper
 import com.example.platform.SystemActionsHelper
-import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -102,11 +103,13 @@ data class LauncherUiState(
   val isSearchActive: Boolean = false,
   val showQuickActions: Boolean = false,
   val showLockAppPickerDialog: Boolean = false,
+  val showAccessibilityDisclosureDialog: Boolean = false,
   val showWalkthrough: Boolean = false,
   val walkthroughStep: Int = 0,
   val activeOverlay: LauncherOverlay = LauncherOverlay.NONE,
   val contextMenuApp: AppInfo? = null,
   val isDefaultLauncher: Boolean = false,
+  val isAccessibilityLockEnabled: Boolean = false,
   val linkedLockApp: AppInfo? = null,
   val suggestedLockApps: List<AppInfo> = emptyList(),
   val preferences: LauncherPreferences = LauncherPreferences(),
@@ -136,6 +139,7 @@ private data class TransientUiState(
   val isSearchActive: Boolean = false,
   val showQuickActions: Boolean = false,
   val showLockAppPickerDialog: Boolean = false,
+  val showAccessibilityDisclosureDialog: Boolean = false,
   val launchLockAppAfterPick: Boolean = false,
   val showWalkthrough: Boolean = false,
   val walkthroughStep: Int = 0,
@@ -144,6 +148,7 @@ private data class TransientUiState(
   val overlayReturnTo: LauncherOverlay = LauncherOverlay.NONE,
   val contextMenuApp: AppInfo? = null,
   val isDefaultLauncher: Boolean = false,
+  val isAccessibilityLockEnabled: Boolean = false,
   val statusMessage: String? = null
 )
 
@@ -159,7 +164,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
   private val transientState = MutableStateFlow(
     TransientUiState(
-      isDefaultLauncher = DefaultLauncherHelper.isDefaultLauncher(appContext)
+      isDefaultLauncher = DefaultLauncherHelper.isDefaultLauncher(appContext),
+      isAccessibilityLockEnabled = GlissLockAccessibilityService.isServiceEnabled(appContext)
     )
   )
   private val wallpaperState = MutableStateFlow(
@@ -183,6 +189,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
   ) { prefs, saver ->
     if (prefs.systemBatterySaver == saver) prefs else prefs.copy(systemBatterySaver = saver)
   }.distinctUntilChanged()
+
   private var knownInstalledComponentKeys: Set<String> = emptySet()
 
   private val _drawerJumpEvents = MutableSharedFlow<String>(
@@ -298,11 +305,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
       isSearchActive = transient.isSearchActive,
       showQuickActions = transient.showQuickActions,
       showLockAppPickerDialog = transient.showLockAppPickerDialog,
+      showAccessibilityDisclosureDialog = transient.showAccessibilityDisclosureDialog,
       showWalkthrough = transient.showWalkthrough,
       walkthroughStep = transient.walkthroughStep,
       activeOverlay = transient.activeOverlay,
       contextMenuApp = transient.contextMenuApp,
       isDefaultLauncher = transient.isDefaultLauncher,
+      isAccessibilityLockEnabled = transient.isAccessibilityLockEnabled,
       linkedLockApp = derived.linkedLockApp,
       suggestedLockApps = derived.suggestedLockApps,
       preferences = derived.prefs,
@@ -494,10 +503,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun refreshSystemStatus() {
+    val accessibilityEnabled = GlissLockAccessibilityService.isServiceEnabled(appContext)
     transientState.update {
       it.copy(
-        isDefaultLauncher = DefaultLauncherHelper.isDefaultLauncher(appContext)
+        isDefaultLauncher = DefaultLauncherHelper.isDefaultLauncher(appContext),
+        isAccessibilityLockEnabled = accessibilityEnabled
       )
+    }
+    if (accessibilityEnabled && uiState.value.preferences.accessibilityLockDeclined) {
+      viewModelScope.launch {
+        preferencesRepository.setAccessibilityLockDeclined(false)
+      }
     }
   }
 
@@ -510,6 +526,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         searchQuery = "",
         showQuickActions = false,
         showLockAppPickerDialog = false,
+        showAccessibilityDisclosureDialog = false,
         launchLockAppAfterPick = false,
         showWalkthrough = false,
         activeOverlay = LauncherOverlay.NONE,
@@ -574,13 +591,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun onHomePowerButtonTap(context: Context = appContext) {
-    when (uiState.value.preferences.quickActionMode) {
+    val state = uiState.value
+    when (state.preferences.quickActionMode) {
       QuickActionMode.LOCK_SCREEN -> {
-        if (uiState.value.linkedLockApp != null) {
-          triggerScreenLock(context)
-        } else {
-          // Adaptive fallback when no Android Lock Screen app is detected/linked: open Glassbon Preferences
+        val accessibilityEnabled = GlissLockAccessibilityService.isServiceEnabled(context)
+        if (accessibilityEnabled != state.isAccessibilityLockEnabled) {
+          transientState.update { it.copy(isAccessibilityLockEnabled = accessibilityEnabled) }
+        }
+        val showSettingsFallback = state.linkedLockApp == null &&
+          !accessibilityEnabled &&
+          state.preferences.accessibilityLockDeclined
+        if (showSettingsFallback) {
+          // User previously declined Accessibility Service and has no installed Lock Screen app -> open Gliss Preferences
           openOverlay(LauncherOverlay.SETTINGS)
+        } else {
+          triggerScreenLock(context)
         }
       }
       QuickActionMode.QUICK_PANEL -> toggleQuickActions(true)
@@ -592,6 +617,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
   fun triggerScreenLock(context: Context = appContext) {
     val state = uiState.value
+
+    // Tier 1: Prefer an installed or explicitly linked Lock Screen app (zero Accessibility permission required)
     val linked = state.linkedLockApp
     if (linked != null) {
       val launched = appRepository.launchApp(linked, context)
@@ -628,7 +655,103 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
       return
     }
 
-    openLockAppPicker(launchAfterPick = true)
+    // Tier 2: Use Gliss's narrowly scoped Accessibility Service (GLOBAL_ACTION_LOCK_SCREEN, Android 9+)
+    val accessibilityEnabled = GlissLockAccessibilityService.isServiceEnabled(context)
+    if (accessibilityEnabled != state.isAccessibilityLockEnabled) {
+      transientState.update { it.copy(isAccessibilityLockEnabled = accessibilityEnabled) }
+    }
+    if (accessibilityEnabled) {
+      if (GlissLockAccessibilityService.lockScreenNow()) {
+        transientState.update {
+          it.copy(
+            showQuickActions = false,
+            showAccessibilityDisclosureDialog = false,
+            contextMenuApp = null,
+            statusMessage = null
+          )
+        }
+        return
+      }
+      // Service enabled in settings but not yet bound or Android < 9
+      transientState.update {
+        it.copy(
+          showQuickActions = false,
+          contextMenuApp = null,
+          statusMessage = if (GlissLockAccessibilityService.isSupportedOnDevice) {
+            "Toggle Gliss One-Tap Screen Lock off & on in Accessibility Settings"
+          } else {
+            "One-tap Accessibility lock requires Android 9 or newer — link a Lock app instead"
+          }
+        )
+      }
+      if (!GlissLockAccessibilityService.isSupportedOnDevice) {
+        openLockAppPicker(launchAfterPick = true)
+      }
+      return
+    }
+
+    // Tier 2b: Ask for Accessibility Service via Play-compliant Prominent Disclosure
+    if (GlissLockAccessibilityService.isSupportedOnDevice) {
+      transientState.update {
+        it.copy(
+          showQuickActions = false,
+          showAccessibilityDisclosureDialog = true,
+          contextMenuApp = null
+        )
+      }
+    } else {
+      openLockAppPicker(launchAfterPick = true)
+    }
+  }
+
+  fun openAccessibilityLockSetup(context: Context = appContext) {
+    val enabled = GlissLockAccessibilityService.isServiceEnabled(context)
+    transientState.update { it.copy(isAccessibilityLockEnabled = enabled) }
+    if (enabled) {
+      val opened = runCatching {
+        context.startActivity(GlissLockAccessibilityService.createAccessibilitySettingsIntent())
+      }.isSuccess
+      if (!opened) {
+        transientState.update { it.copy(statusMessage = "Accessibility Settings unavailable.") }
+      }
+    } else {
+      transientState.update {
+        it.copy(
+          showQuickActions = false,
+          showAccessibilityDisclosureDialog = true,
+          contextMenuApp = null
+        )
+      }
+    }
+  }
+
+  fun acceptAccessibilityDisclosure(context: Context = appContext) {
+    transientState.update { it.copy(showAccessibilityDisclosureDialog = false) }
+    viewModelScope.launch {
+      preferencesRepository.setAccessibilityLockDeclined(false)
+    }
+    val opened = runCatching {
+      context.startActivity(GlissLockAccessibilityService.createAccessibilitySettingsIntent())
+    }.isSuccess
+    if (!opened) {
+      transientState.update { it.copy(statusMessage = "Could not open Android Accessibility Settings.") }
+    } else {
+      transientState.update {
+        it.copy(statusMessage = "Enable Gliss One-Tap Screen Lock in Accessibility Settings")
+      }
+    }
+  }
+
+  fun declineAccessibilityDisclosure() {
+    transientState.update {
+      it.copy(
+        showAccessibilityDisclosureDialog = false,
+        statusMessage = "Bottom button switched to Preferences · Hold for Quick Actions"
+      )
+    }
+    viewModelScope.launch {
+      preferencesRepository.setAccessibilityLockDeclined(true)
+    }
   }
 
   fun openLockAppPicker(launchAfterPick: Boolean = false) {
@@ -679,11 +802,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
   fun clearLockScreenApp() {
     userManuallyUnlinkedLockApp.value = true
+    val state = uiState.value
+    val status = when {
+      state.isAccessibilityLockEnabled -> "Lock app unlinked — Gliss Accessibility Lock active"
+      state.preferences.accessibilityLockDeclined -> "Lock app unlinked — bottom button opens Preferences"
+      else -> "Lock app unlinked — tap Power to enable Accessibility Lock"
+    }
     transientState.update {
       it.copy(
         showLockAppPickerDialog = false,
         launchLockAppAfterPick = false,
-        statusMessage = "Lock app unlinked — bottom button now opens Preferences"
+        statusMessage = status
       )
     }
     viewModelScope.launch {

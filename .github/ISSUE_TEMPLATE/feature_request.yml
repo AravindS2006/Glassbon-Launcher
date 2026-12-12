@@ -1,11 +1,11 @@
 name: Feature Request
-description: Propose a minimalist UX refinement or customization option for Glassbon
+description: Propose a minimalist UX refinement or customization option for Gliss Launcher
 title: "[Feature]: "
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
-      value: Glassbon prioritizes calm minimalism and zero idle battery drain.
+      value: Gliss Launcher prioritizes calm minimalism and zero idle battery drain.
   - type: textarea
     id: summary
     attributes:

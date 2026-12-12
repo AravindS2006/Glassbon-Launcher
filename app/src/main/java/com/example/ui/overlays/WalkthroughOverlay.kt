@@ -91,7 +91,7 @@ private val WALKTHROUGH_STEPS = listOf(
   WalkthroughStep(
     badge = "Atmosphere & Efficiency",
     title = "Pure Calm, Zero Battery Drain",
-    description = "Glassbon caches pre-scaled wallpapers and frosted drawer layers off the main thread so your Home screen stays featherlight with zero background polling.",
+    description = "Gliss Launcher caches pre-scaled wallpapers and frosted drawer layers off the main thread so your Home screen stays featherlight with zero background polling.",
     tip = "Tip: Press & hold the bottom-right button anytime to open Quick Actions.",
     icon = Icons.Outlined.BatteryChargingFull,
     anchor = SpatialAnchor.CENTER
@@ -122,8 +122,8 @@ private val WALKTHROUGH_STEPS = listOf(
   ),
   WalkthroughStep(
     badge = "Bottom-Right Control",
-    title = "Adaptive Power & Quick Actions",
-    description = "Tap the bottom-right button to launch your auto-detected Lock Screen app—or open Glassbon Preferences directly if no Lock app is installed. Press & hold anytime for Quick Actions.",
+    title = "One-Tap Lock & Quick Actions",
+    description = "Tap Power to lock your screen using an installed Lock Screen app first, or Gliss's optional Accessibility Lock. If you decline, it becomes Preferences—and holding it always opens Quick Actions.",
     tip = "Hold the bottom-right button anytime to open Quick Actions.",
     icon = Icons.Rounded.PowerSettingsNew,
     anchor = SpatialAnchor.BOTTOM_RIGHT

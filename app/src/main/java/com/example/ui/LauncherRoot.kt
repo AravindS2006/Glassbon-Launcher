@@ -31,12 +31,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
@@ -117,7 +123,8 @@ fun LauncherRoot(
     !uiState.showQuickActions &&
     !uiState.showWalkthrough &&
     uiState.contextMenuApp == null &&
-    !uiState.showLockAppPickerDialog
+    !uiState.showLockAppPickerDialog &&
+    !uiState.showAccessibilityDisclosureDialog
   BackHandler(enabled = isRestingOnHome) {
     // Deliberate calm no-op on Home screen
   }
@@ -127,6 +134,7 @@ fun LauncherRoot(
     uiState.showWalkthrough ||
     uiState.contextMenuApp != null ||
     uiState.showLockAppPickerDialog ||
+    uiState.showAccessibilityDisclosureDialog ||
     uiState.activeOverlay == LauncherOverlay.SETTINGS ||
     uiState.activeOverlay == LauncherOverlay.FAVORITES_MANAGER ||
     uiState.activeOverlay == LauncherOverlay.HIDDEN_APPS
@@ -326,6 +334,9 @@ fun LauncherRoot(
         onOpenLockAppPicker = {
           viewModel.openLockAppPicker(launchAfterPick = false)
         },
+        onOpenAccessibilityLockSetup = {
+          viewModel.openAccessibilityLockSetup(context)
+        },
         onOpenLockScreenSettings = { viewModel.openLockScreenSettings(context) },
         onRequestDefaultHome = onRequestDefaultHome,
         onStartWalkthrough = { viewModel.startWalkthrough() },
@@ -386,6 +397,7 @@ fun LauncherRoot(
       QuickActionsOverlay(
         isDefaultLauncher = uiState.isDefaultLauncher,
         linkedLockAppLabel = uiState.linkedLockApp?.label,
+        isAccessibilityLockEnabled = uiState.isAccessibilityLockEnabled,
         reducedMotion = prefs.effectiveReducedMotion,
         onLockScreen = { viewModel.triggerScreenLock(context) },
         onOpenLibrary = { viewModel.openDrawer(withSearch = false) },
@@ -420,6 +432,14 @@ fun LauncherRoot(
           viewModel.openLockScreenSettings(context)
         },
         onDismiss = { viewModel.dismissLockAppPicker() }
+      )
+    }
+
+    // 6c. Google Play-compliant Prominent Disclosure for Gliss One-Tap Screen Lock Accessibility Service
+    if (uiState.showAccessibilityDisclosureDialog) {
+      AccessibilityLockDisclosureDialog(
+        onAllow = { viewModel.acceptAccessibilityDisclosure(context) },
+        onDecline = { viewModel.declineAccessibilityDisclosure() }
       )
     }
 
@@ -823,5 +843,184 @@ private fun LockPickerAppRow(
         modifier = Modifier.size(18.dp)
       )
     }
+  }
+}
+
+@Composable
+private fun AccessibilityLockDisclosureDialog(
+  onAllow: () -> Unit,
+  onDecline: () -> Unit
+) {
+  val haptics = LocalMistHaptics.current
+  Dialog(
+    onDismissRequest = onDecline,
+    properties = DialogProperties(usePlatformDefaultWidth = false)
+  ) {
+    GlassSurface(
+      shape = RoundedCornerShape(24.dp),
+      backgroundColor = Color(0xF016171B),
+      modifier = Modifier
+        .padding(horizontal = 16.dp, vertical = 24.dp)
+        .fillMaxWidth()
+        .widthIn(max = 420.dp)
+        .testTag("accessibility_disclosure_dialog")
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .verticalScroll(rememberScrollState())
+          .padding(horizontal = 20.dp, vertical = 20.dp)
+      ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Box(
+            modifier = Modifier
+              .size(40.dp)
+              .clip(RoundedCornerShape(12.dp))
+              .background(Color(0x24FFFFFF))
+              .border(0.7.dp, Color(0x42FFFFFF), RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.PowerSettingsNew,
+              contentDescription = null,
+              tint = MistColors.PureWhite,
+              modifier = Modifier.size(20.dp)
+            )
+          }
+          Spacer(modifier = Modifier.width(12.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "ACCESSIBILITY DISCLOSURE",
+              fontFamily = FunctionalSansFontFamily,
+              fontWeight = FontWeight.SemiBold,
+              fontSize = 10.5.sp,
+              letterSpacing = 1.0.sp,
+              color = MistColors.FrostedGrey
+            )
+            Text(
+              text = stringResource(R.string.accessibility_disclosure_title),
+              fontFamily = EditorialDisplayFontFamily,
+              fontSize = 23.sp,
+              lineHeight = 27.sp,
+              color = MistColors.PureWhite
+            )
+          }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Text(
+          text = stringResource(R.string.accessibility_disclosure_body),
+          fontFamily = FunctionalSansFontFamily,
+          fontSize = 13.sp,
+          lineHeight = 19.sp,
+          color = MistColors.OffWhite.copy(alpha = 0.90f)
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Column(
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0x18FFFFFF))
+            .border(0.6.dp, Color(0x2AFFFFFF), RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+          DisclosureBulletRow(text = stringResource(R.string.accessibility_disclosure_bullet_scope))
+          DisclosureBulletRow(text = stringResource(R.string.accessibility_disclosure_bullet_privacy))
+          DisclosureBulletRow(text = stringResource(R.string.accessibility_disclosure_bullet_offline))
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Text(
+          text = stringResource(R.string.accessibility_disclosure_footnote),
+          fontFamily = FunctionalSansFontFamily,
+          fontSize = 11.5.sp,
+          lineHeight = 16.5.sp,
+          color = MistColors.MistGrey.copy(alpha = 0.85f)
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+        HorizontalDivider(color = MistColors.HairlineDivider)
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Button(
+          onClick = {
+            haptics.trigger(MistHapticEvent.CONFIRM)
+            onAllow()
+          },
+          shape = RoundedCornerShape(14.dp),
+          colors = ButtonDefaults.buttonColors(
+            containerColor = MistColors.PureWhite,
+            contentColor = MistColors.NearBlack
+          ),
+          modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .testTag("accessibility_allow_button")
+        ) {
+          Text(
+            text = stringResource(R.string.accessibility_disclosure_allow),
+            fontFamily = FunctionalSansFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.5.sp,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        TextButton(
+          onClick = {
+            haptics.trigger(MistHapticEvent.TAP_LIGHT)
+            onDecline()
+          },
+          modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .testTag("accessibility_decline_button")
+        ) {
+          Text(
+            text = stringResource(R.string.accessibility_disclosure_decline),
+            fontFamily = FunctionalSansFontFamily,
+            fontSize = 13.sp,
+            maxLines = 1,
+            softWrap = false,
+            color = MistColors.MistGrey
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun DisclosureBulletRow(text: String) {
+  Row(
+    verticalAlignment = Alignment.Top,
+    modifier = Modifier.fillMaxWidth()
+  ) {
+    Icon(
+      imageVector = Icons.Outlined.VerifiedUser,
+      contentDescription = null,
+      tint = MistColors.OffWhite.copy(alpha = 0.86f),
+      modifier = Modifier
+        .padding(top = 2.dp)
+        .size(15.dp)
+    )
+    Spacer(modifier = Modifier.width(8.dp))
+    Text(
+      text = text,
+      fontFamily = FunctionalSansFontFamily,
+      fontSize = 12.sp,
+      lineHeight = 17.sp,
+      color = MistColors.OffWhite.copy(alpha = 0.88f),
+      modifier = Modifier.weight(1f)
+    )
   }
 }

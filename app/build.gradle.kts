@@ -46,7 +46,7 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.mistlauncher.kxmpzq"
+    applicationId = "com.gliss.app"
     minSdk = 24
     targetSdk = 36
     versionCode = computedVersionCode
@@ -103,6 +103,10 @@ android {
       all {
         it.forkEvery = 1L
         it.maxHeapSize = "2g"
+        it.systemProperty(
+          "robolectric.dependency.repo.url",
+          "https://maven-central.storage-download.googleapis.com/maven2"
+        )
         it.testLogging {
           events("passed", "skipped", "failed")
           showExceptions = true

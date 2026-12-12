@@ -82,7 +82,7 @@ class LauncherUiRobolectricTest {
   }
 
   @Test
-  fun `home screen absorbs system back without reload and links lock button to android lock app`() {
+  fun `home screen absorbs system back and follows 3-tier lock app accessibility disclosure and preferences fallback`() {
     val activity = composeTestRule.activity
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("home_screen").assertIsDisplayed()
@@ -100,14 +100,32 @@ class LauncherUiRobolectricTest {
     assertFalse("Back press on Home must not finish MainActivity", activity.isFinishing)
     composeTestRule.onNodeWithTag("home_screen").assertIsDisplayed()
 
-    // When no Lock Screen app is installed on device, bottom-right button shows Preferences fallback and opens Preferences on tap
-    composeTestRule.onNodeWithContentDescription("Open Glassbon preferences or hold for quick actions")
+    // Tier 2 (no Lock Screen app & Accessibility not yet declined): Power button is shown and prompts Prominent Disclosure on tap
+    composeTestRule.onNodeWithContentDescription("Lock screen or hold for quick actions")
       .assertIsDisplayed()
+    composeTestRule.onNodeWithTag("home_quick_actions_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("accessibility_disclosure_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("accessibility_allow_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("accessibility_decline_button").assertIsDisplayed().performClick()
+    composeTestRule.waitForIdle()
+
+    // Tier 3 (user refused Accessibility): bottom-right button smoothly switches to Preferences icon
+    composeTestRule.onNodeWithTag("accessibility_disclosure_dialog").assertDoesNotExist()
+    composeTestRule.waitUntil(timeoutMillis = 10_000L) {
+      Thread.sleep(20)
+      composeTestRule.onAllNodesWithContentDescription("Open Gliss Preferences or hold for quick actions")
+        .fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithContentDescription("Open Gliss Preferences or hold for quick actions")
+      .assertIsDisplayed()
+    ShadowSystemClock.advanceBy(Duration.ofMillis(400))
     composeTestRule.onNodeWithTag("home_quick_actions_button").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("settings_screen").assertIsDisplayed()
 
-    // Also verify picker dialog opens cleanly from Preferences -> Linked Lock Screen App -> Unlink/Cancel
+    // Verify picker dialog & Accessibility Lock row exist inside Preferences -> System Integration
+    composeTestRule.onNodeWithTag("settings_accessibility_lock_row").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("settings_lock_app_row").performScrollTo().performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("lock_app_picker_dialog").assertIsDisplayed()
@@ -117,7 +135,7 @@ class LauncherUiRobolectricTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("home_screen").assertIsDisplayed()
 
-    // Install a Lock Screen utility -> Glassbon auto-detects & links it automatically, switching icon to Power
+    // Tier 1 (device has an installed Lock Screen app): Gliss auto-detects & prioritizes it over Accessibility, switching icon back to Power
     val customLockPkg = "com.example.lockscreenapp"
     registerApp(customLockPkg, "Touch Lock")
     activity.sendBroadcast(Intent(Intent.ACTION_PACKAGE_ADDED).apply {
@@ -133,18 +151,19 @@ class LauncherUiRobolectricTest {
     }
     composeTestRule.waitForIdle()
 
-    // Bottom-right button is now the Power button and tapping it directly launches the linked Lock Screen app
+    // Tapping Power directly launches the linked Lock Screen app (no Accessibility disclosure shown)
     composeTestRule.onNodeWithContentDescription("Lock screen or hold for quick actions")
       .assertIsDisplayed()
     ShadowSystemClock.advanceBy(Duration.ofMillis(400))
     composeTestRule.onNodeWithTag("home_quick_actions_button").performClick()
     composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("accessibility_disclosure_dialog").assertDoesNotExist()
     composeTestRule.onNodeWithTag("lock_app_picker_dialog").assertDoesNotExist()
     val directLaunch = shadowOf(activity).nextStartedActivity
       ?: shadowOf(activity.application).nextStartedActivity
     assertEquals(customLockPkg, directLaunch?.component?.packageName)
 
-    // Manual unlink via Preferences -> Linked Lock Screen App falls back to Preferences icon cleanly
+    // Manual unlink via Preferences -> Linked Lock Screen App restores declined Preferences fallback cleanly
     composeTestRule.onNodeWithTag("home_quick_actions_button").performTouchInput { longClick() }
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("quick_actions_overlay").assertIsDisplayed()
@@ -163,7 +182,7 @@ class LauncherUiRobolectricTest {
     assertNull(viewModel.uiState.value.linkedLockApp)
     composeTestRule.onNodeWithTag("settings_back_button").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithContentDescription("Open Glassbon preferences or hold for quick actions")
+    composeTestRule.onNodeWithContentDescription("Open Gliss Preferences or hold for quick actions")
       .assertIsDisplayed()
 
     // Quick Actions omits Screen Lock Settings cleanly and still provides Default Home switcher
@@ -279,7 +298,7 @@ class LauncherUiRobolectricTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("settings_lock_app_row").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("settings_version_info").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithText("Glassbon v${BuildConfig.VERSION_NAME}", substring = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Gliss Launcher v${BuildConfig.VERSION_NAME}", substring = true).assertIsDisplayed()
 
     composeTestRule.onNodeWithTag("settings_back_button").performClick()
     composeTestRule.waitForIdle()
@@ -392,7 +411,6 @@ class LauncherUiRobolectricTest {
         composeTestRule.onAllNodesWithTag("power_hold_hint_pill").fetchSemanticsNodes().isNotEmpty()
       }
     } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
-      // Surface the exact gating state so any future flake is diagnosable from CI logs alone
       val s = viewModel.uiState.value
       val p = s.preferences
       throw AssertionError(

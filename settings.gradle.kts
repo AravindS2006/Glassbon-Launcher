@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Glassbon"
+rootProject.name = "Gliss-Launcher"
 
 include(":app")

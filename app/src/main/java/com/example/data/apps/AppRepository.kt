@@ -204,6 +204,7 @@ class AppRepository(
       // Returning false here used to surface "<app> is unavailable" and re-open the lock app picker.
       return true
     }
+
     val component = ComponentName(app.packageName, app.activityName)
     val launched = try {
       val launchIntent = Intent.makeMainActivity(component).apply {

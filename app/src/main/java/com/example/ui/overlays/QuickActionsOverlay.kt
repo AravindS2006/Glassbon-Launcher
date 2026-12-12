@@ -64,6 +64,7 @@ import com.example.ui.theme.MistColors
 fun QuickActionsOverlay(
   isDefaultLauncher: Boolean,
   linkedLockAppLabel: String? = null,
+  isAccessibilityLockEnabled: Boolean = false,
   reducedMotion: Boolean = false,
   onLockScreen: () -> Unit,
   onOpenLibrary: () -> Unit,
@@ -142,7 +143,7 @@ fun QuickActionsOverlay(
         QuickActionRow(
           icon = Icons.Rounded.PowerSettingsNew,
           label = stringResource(R.string.action_lock_screen),
-          badge = linkedLockAppLabel ?: "Pick App",
+          badge = linkedLockAppLabel ?: if (isAccessibilityLockEnabled) "Active" else "Set Up",
           testTag = "qa_lock_screen",
           onClick = onLockScreen
         )

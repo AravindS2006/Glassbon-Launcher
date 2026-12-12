@@ -41,7 +41,7 @@ class AppIconCache(private val context: Context) {
     }
   }
 
-  /** Releases most cached bitmaps when Android signals memory pressure; icons reload lazily on demand. */
+  /** Drops most cached bitmaps when Android signals memory pressure; icons reload lazily on demand. */
   fun trimForMemoryPressure() {
     cache.trimToSize(lowPowerEntries / 2)
   }

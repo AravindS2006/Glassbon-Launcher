@@ -84,6 +84,7 @@ data class LauncherPreferences(
   val hapticProfile: HapticProfile = HapticProfile.BALANCED,
   val quickActionMode: QuickActionMode = QuickActionMode.LOCK_SCREEN,
   val lockAppComponentKey: String? = null,
+  val accessibilityLockDeclined: Boolean = false,
   val onboardingDismissed: Boolean = false,
   val walkthroughCompleted: Boolean = false,
   val quickActionsDiscovered: Boolean = false,

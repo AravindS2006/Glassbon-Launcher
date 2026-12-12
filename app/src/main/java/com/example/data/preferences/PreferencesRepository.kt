@@ -61,6 +61,7 @@ class PreferencesRepository(private val context: Context) {
     val HAPTIC_PROFILE = stringPreferencesKey("haptic_profile")
     val QUICK_ACTION_MODE = stringPreferencesKey("quick_action_mode")
     val LOCK_APP_COMPONENT_KEY = stringPreferencesKey("lock_app_component_key")
+    val ACCESSIBILITY_LOCK_DECLINED = booleanPreferencesKey("accessibility_lock_declined")
     val ONBOARDING_DISMISSED = booleanPreferencesKey("onboarding_dismissed")
     val WALKTHROUGH_COMPLETED = booleanPreferencesKey("walkthrough_completed")
     val QUICK_ACTIONS_DISCOVERED = booleanPreferencesKey("quick_actions_discovered")
@@ -100,6 +101,7 @@ class PreferencesRepository(private val context: Context) {
       hapticProfile = parseEnum(prefs[Keys.HAPTIC_PROFILE], HapticProfile.BALANCED),
       quickActionMode = parseEnum(prefs[Keys.QUICK_ACTION_MODE], QuickActionMode.LOCK_SCREEN),
       lockAppComponentKey = prefs[Keys.LOCK_APP_COMPONENT_KEY]?.takeIf { it.isNotBlank() },
+      accessibilityLockDeclined = prefs[Keys.ACCESSIBILITY_LOCK_DECLINED] ?: false,
       onboardingDismissed = prefs[Keys.ONBOARDING_DISMISSED] ?: false,
       walkthroughCompleted = prefs[Keys.WALKTHROUGH_COMPLETED] ?: false,
       quickActionsDiscovered = prefs[Keys.QUICK_ACTIONS_DISCOVERED] ?: false,
@@ -272,6 +274,10 @@ class PreferencesRepository(private val context: Context) {
         prefs[Keys.LOCK_APP_COMPONENT_KEY] = componentKey
       }
     }
+  }
+
+  suspend fun setAccessibilityLockDeclined(declined: Boolean) {
+    dataStore.edit { it[Keys.ACCESSIBILITY_LOCK_DECLINED] = declined }
   }
 
   suspend fun setOnboardingDismissed(dismissed: Boolean) {
