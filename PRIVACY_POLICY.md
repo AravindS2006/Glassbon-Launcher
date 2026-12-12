@@ -1,7 +1,7 @@
 # Privacy Policy — Gliss Launcher
 
 **Effective Date:** December 12, 2026  
-**Application:** Gliss Launcher (`com.gliss.app`)  
+**Application:** Gliss Launcher (`com.gliss.launcher`)  
 **Developer:** AravindS2006  
 **Contact:** aravindselvan2006@gmail.com  
 

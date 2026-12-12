@@ -9,7 +9,7 @@
     <img src="https://github.com/AravindS2006/Gliss-Launcher/actions/workflows/android-release.yml/badge.svg" alt="Android CI" />
   </a>
   <img src="https://img.shields.io/badge/Android-7.0%2B%20(API%2024%E2%80%9336)-222328?style=flat&labelColor=111216" alt="Android 7.0+" />
-  <img src="https://img.shields.io/badge/Package-com.gliss.app-222328?style=flat&labelColor=111216" alt="Package com.gliss.app" />
+  <img src="https://img.shields.io/badge/Package-com.gliss.launcher-222328?style=flat&labelColor=111216" alt="Package com.gliss.launcher" />
   <img src="https://img.shields.io/badge/Privacy-100%25%20Offline-222328?style=flat&labelColor=111216" alt="100% Offline" />
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-MIT-222328?style=flat&labelColor=111216" alt="MIT License" />

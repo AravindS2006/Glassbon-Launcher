@@ -30,7 +30,7 @@ class LockScreenAppHelperTest {
   fun `lock screen candidate discovery ranks lock utilities and excludes settings and launcher`() {
     val clock = fakeApp("com.google.android.deskclock", "Clock")
     val settings = fakeApp("com.android.settings", "Lock Screen Settings")
-    val selfApp = fakeApp("com.gliss.app", "Gliss Lock")
+    val selfApp = fakeApp("com.gliss.launcher", "Gliss Lock")
     val oemLock = fakeApp("com.oplus.lockscreen", "Screen Lock")
     val playLock = fakeApp("com.example.lockutility", "Lock Screen")
     val notes = fakeApp("com.example.notes", "Notes")

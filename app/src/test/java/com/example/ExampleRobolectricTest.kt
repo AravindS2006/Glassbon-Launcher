@@ -21,7 +21,7 @@ class ExampleRobolectricTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val appName = context.getString(R.string.app_name)
     assertEquals("Gliss Launcher", appName)
-    assertEquals("com.gliss.app", context.packageName)
+    assertEquals("com.gliss.launcher", context.packageName)
 
     val homeIntent = Intent(Intent.ACTION_MAIN).apply {
       addCategory(Intent.CATEGORY_HOME)

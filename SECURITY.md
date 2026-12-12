@@ -2,7 +2,7 @@
 
 ## Privacy & Permission Posture
 
-**Gliss Launcher** (`com.gliss.app`) is engineered as a strictly offline, privacy-preserving Android launcher:
+**Gliss Launcher** (`com.gliss.launcher`) is engineered as a strictly offline, privacy-preserving Android launcher:
 
 - **Zero network access**: `android.permission.INTERNET` is not declared.
 - **Zero broad storage permissions**: Custom wallpapers use the zero-permission Android Photo Picker (`PickVisualMedia`).

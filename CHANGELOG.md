@@ -4,19 +4,38 @@ All notable changes to **Gliss Launcher** are documented in this file.
 
 ## [Unreleased]
 
-### Added
-- **Gliss Launcher Rebrand & Play Store Package (`com.gliss.app`)**: Rebranded app identity, repository configuration, CI artifacts, and documentation to **Gliss Launcher**, plus a Play Console-ready `PRIVACY_POLICY.md`, `docs/PLAY_STORE_PUBLISHING.md`, and `.aab` release bundle generation.
-- **Smart 3-Tier One-Tap Screen Lock**: Automatically uses an installed OEM or third-party Lock Screen app first; when none is installed, displays a Google Play-compliant Prominent Disclosure for Gliss's narrowly scoped Accessibility Service (`GLOBAL_ACTION_LOCK_SCREEN`, zero event subscriptions, `canRetrieveWindowContent="false"`); if declined, smoothly switches the bottom-right button to **Preferences (`⚙`)** while long-pressing always opens **Quick Actions**.
-- **Redesigned Studio Mockups**: Replaced legacy documentation renders with three cohesive frosted-glass hardware mockups (`gliss-hero-banner.jpg`, `gliss-home-showcase.jpg`, `gliss-drawer-wave.jpg`).
-- **Default Home Switcher & Tour-Skip Hint**: Added quick launcher switching when Gliss is already default Home, plus a self-dismissing frosted Quick Actions discovery hint above the bottom-right button.
-- **Smooth Alphabet Glide & Low Power Mode**: Single shared dual-edge A–Z rail with GPU focus spotlight glide and true Low Power mode (zero blur/prewarm/animation overhead).
+## [1.2.0] - 2026-12-12
 
-### Fixed
-- **Missing Third-Party App Icons**: Fixed icon drawable cloning, hardware-bitmap software copy, and multi-fallback resolution in `AppIconCache`.
-- **Compact Resolution Text Layout**: Enforced responsive horizontal text rendering across Clock/Date, pills, Quick Actions, Walkthrough cards, dialogs, and Settings.
-- **Battery, Search & Launch Reliability**: Removed the system-audio media capsule, mirrored Android's system Battery Saver into Low Power mode, trimmed icon cache on memory pressure, upgraded search to accent-insensitive ranked matching, fixed rapid-tap launch debounce, and made favorite/hide DataStore updates atomic.
+**Initial Google Play Store Launch (`com.gliss.launcher`)**
+
+Welcome to the debut Google Play release of **Gliss Launcher** — a calm, frosted liquid-glass Android home screen engineered for one-handed speed, featherlight battery life, and strict offline privacy.
+
+### Highlights & Core Experience
+- **Frosted Liquid-Glass Home Workspace**: Minimalist atmospheric canvas with adaptive grayscale wallpaper luminance, crisp typographic clock & calendar pill, and 4–7 compact monochrome squircle shortcuts.
+- **Dual-Edge Curved A–Z Wave Library**: Glide along the right alphabet rail—or the hidden left edge—to scrub your entire single-list App Library with smooth GPU optical focus spotlighting and zero layout jumps.
+- **Smart Three-Tier One-Tap Screen Lock**:
+  1. Automatically detects and links your device's built-in OEM or installed Lock Screen app first (zero extra permissions).
+  2. When no Lock Screen app is present, displays a clear in-app Prominent Disclosure for Gliss's optional, narrowly scoped Accessibility Service (`GLOBAL_ACTION_LOCK_SCREEN`) that preserves fingerprint and face unlock while reading zero screen content (`canRetrieveWindowContent="false"`).
+  3. If declined, smoothly transforms the bottom-right button into **Preferences (`⚙`)** while long-pressing always opens **Quick Actions**.
+- **Pop-Up App Preview & Organization**: Long-press any app to pin or reorder favorites, hide clutter from the library, inspect App Info, or uninstall without leaving your flow.
+- **Wallpaper Studio**: Built-in misty backdrops plus custom photo import powered by the zero-permission Android Photo Picker (`PickVisualMedia`).
+- **Default Home Switcher & Discovery Hint**: Set Gliss as your default Home—or switch back to another launcher anytime—from Quick Actions or Preferences, plus a self-dismissing frosted Quick Actions tip if you skip the guided walkthrough.
+
+### Performance, Battery & Search
+- **Ultra-Smooth & Low Power Modes**: Enjoy fluid 120Hz frosted springs in *Ultra-Smooth* mode, or engage *Low Power* mode to disable blur passes, icon prewarming, and motion for near-zero CPU and battery overhead.
+- **Live Android Battery Saver Sync**: Automatically mirrors system Battery Saver state into Low Power mode and trims icon caches under memory pressure (`onTrimMemory`).
+- **Accent-Insensitive Ranked App Search**: Instant local filtering that ranks prefix and word-start matches ahead of substrings while ignoring diacritics and reverse-domain prefixes.
+
+### Reliability & Polish
+- **Complete Third-Party Icon Rendering**: Fixed missing adaptive and hardware-bitmap app icons with safe drawable cloning and multi-fallback caching.
+- **Responsive Multi-Resolution Typography**: Enforced horizontal text layout across compact and high-DPI displays in the Clock, Date pill, Quick Actions, Walkthrough, dialogs, and Settings.
+- **Atomic Preferences & Launch Debounce**: Made favorite and hidden-app DataStore updates atomic, filtered hidden apps out of favorites, refined nested overlay back-navigation, and prevented duplicate rapid-tap launches.
+
+### Privacy & Distribution
+- **100% Offline & Zero Telemetry**: Declares zero `INTERNET`, storage, Device Admin, Notification Listener, or `WRITE_SETTINGS` permissions—no ads, no analytics, no tracking.
+- **Google Play Ready (`com.gliss.launcher`)**: R8-minified signed `.aab` (Play Store) and `.apk` (direct install) builds with Play Console privacy policy and compliance documentation.
 
 ## [1.0.0] - 2026-11-17
 
 ### Added
-- Initial release featuring frosted liquid-glass Home & App Library, dual-edge curved A–Z wave, monochrome squircle iconography, Pop-Up App Preview, adaptive wallpaper luminance, and sculpted tactile haptics.
+- Initial prototype featuring frosted liquid-glass Home & App Library, curved A–Z wave, monochrome squircle iconography, Pop-Up App Preview, adaptive wallpaper luminance, and sculpted tactile haptics.

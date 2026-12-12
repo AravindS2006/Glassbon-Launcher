@@ -1,12 +1,12 @@
 # Google Play Console Publishing Guide — Gliss Launcher
 
-This checklist contains the exact metadata, compliance answers, and build steps required to publish **Gliss Launcher** (`com.gliss.app`) on Google Play Console.
+This checklist contains the exact metadata, compliance answers, and build steps required to publish **Gliss Launcher** (`com.gliss.launcher`) on Google Play Console.
 
 ---
 
 ## 1. Repository & Package Setup
 
-- **Application ID:** `com.gliss.app` (configured in `app/build.gradle.kts`)
+- **Application ID:** `com.gliss.launcher` (configured in `app/build.gradle.kts`)
 - **App Name:** `Gliss Launcher` (14 characters — well within Play's 30-character limit)
 - **One-Time GitHub Step:** Rename the GitHub repository in **GitHub → Settings → General → Repository name** to `Gliss-Launcher` so all links and the hosted Privacy Policy URL resolve cleanly.
 
@@ -75,5 +75,15 @@ Google Play requires a signed **Android App Bundle (`.aab`)** signed with your p
      - Windows (PowerShell): `[Convert]::ToBase64String([IO.File]::ReadAllBytes("gliss-upload-key.jks"))`
    - `STORE_PASSWORD`: your exact keystore password (no trailing spaces)
    - `KEY_PASSWORD`: your exact `upload` key password (for PKCS12 keystores, this is identical to `STORE_PASSWORD`)
-3. Push a version tag (e.g., `git tag v1.0.0 && git push origin v1.0.0`) or run the **Gliss Launcher Android CI & Release** workflow manually.
-4. Download `Gliss-v1.0.0-release.aab` from the GitHub Release and upload it to **Play Console → Testing / Production → Create new release**.
+3. Push the launch version tag (e.g., `git tag v1.2.0 && git push origin v1.2.0`) or run the **Gliss Launcher Android CI & Release** workflow manually with `release_tag: v1.2.0`.
+4. Download `Gliss-v1.2.0-release.aab` from the GitHub Release and upload it to **Play Console → Testing / Production → Create new release**.
+
+### Play Console "What's New" (v1.2.0 — 478 / 500 chars)
+```text
+Welcome to Gliss Launcher v1.2.0 — our debut Google Play release!
+• Frosted liquid-glass Home screen with adaptive wallpaper luminance & compact monochrome icons
+• Dual-edge curved A–Z wave rail for effortless one-thumb app browsing
+• Smart one-tap screen lock (uses your Lock Screen app first, or optional Accessibility Lock keeping biometrics intact)
+• Ultra-Smooth 120Hz & zero-overhead Low Power mode synced with Android Battery Saver
+• 100% offline: no internet permission, no ads, no tracking
+```

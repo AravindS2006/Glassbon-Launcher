@@ -23,7 +23,7 @@ val rawVersionTag: String = sequenceOf(
   }.standardOutput.asText.map { it.trim() }.orNull
 )
   .mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }
-  .firstOrNull() ?: "v1.0.0"
+  .firstOrNull() ?: "v1.2.0"
 
 val normalizedVersionName: String = rawVersionTag.removePrefix("v").removePrefix("V")
   .ifBlank { "1.0.0" }
@@ -46,7 +46,7 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.gliss.app"
+    applicationId = "com.gliss.launcher"
     minSdk = 24
     targetSdk = 36
     versionCode = computedVersionCode

@@ -196,7 +196,7 @@ def build_fallback_body(tag: str) -> str:
   version = normalize_version(tag)
   return "\n".join([
     "### Release Highlights",
-    f"- Packaged **Gliss Launcher {tag}** (`com.gliss.app`, version `{version}`) as R8-minified release APK & Play Store AAB.",
+    f"- Packaged **Gliss Launcher {tag}** (`com.gliss.launcher`, version `{version}`) as R8-minified release APK & Play Store AAB.",
     "- Smart 3-tier Lock Screen: uses installed Lock Screen apps first, falls back to optional Play-compliant Accessibility Lock, and switches to Preferences on decline.",
     "- Includes smooth dual-edge curved A–Z navigation, Ultra-Smooth & Low Power profiles, and 100% offline zero-telemetry architecture.",
   ])

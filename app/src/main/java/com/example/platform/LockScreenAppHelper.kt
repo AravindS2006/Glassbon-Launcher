@@ -33,7 +33,7 @@ object LockScreenAppHelper {
   private val excludedPackages = setOf(
     "com.android.settings",
     "com.google.android.gms",
-    "com.gliss.app",
+    "com.gliss.launcher",
     "com.example"
   )
 
