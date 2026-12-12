@@ -138,11 +138,61 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          set -euo pipefail
           mkdir -p release-artifacts
           TAG="${{ steps.version.outputs.tag }}"
           KEYSTORE_FILE="${{ github.workspace }}/upload-keystore.jks"
-          if [[ -n "$KEYSTORE_BASE64" && -n "$STORE_PASSWORD" && -n "$KEY_PASSWORD" ]]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          rm -f "$KEYSTORE_FILE"
+
+          # Strip accidental CR/LF from pasted GitHub Actions secrets without altering password characters
+          STORE_PASSWORD="$(printf '%s' "$STORE_PASSWORD" | tr -d '\r\n')"
+          KEY_PASSWORD="$(printf '%s' "$KEY_PASSWORD" | tr -d '\r\n')"
+
+          if [[ -n "$KEYSTORE_BASE64" || -n "$STORE_PASSWORD" || -n "$KEY_PASSWORD" ]]; then
+            if [[ -z "$KEYSTORE_BASE64" || -z "$STORE_PASSWORD" || -z "$KEY_PASSWORD" ]]; then
+              echo "::error::Incomplete signing secrets. Configure all three of KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD in GitHub Secrets (or remove all three to use an ephemeral CI keystore)."
+              exit 1
+            fi
+
+            # Decode base64 safely (handles wrapped lines, CRLF, and Windows certutil headers)
+            printf '%s' "$KEYSTORE_BASE64" \
+              | sed '/^-----/d' \
+              | tr -d '[:space:]' \
+              | base64 --decode > "$KEYSTORE_FILE"
+
+            if [[ ! -s "$KEYSTORE_FILE" ]]; then
+              echo "::error::Decoded upload-keystore.jks is empty. Re-encode your keystore with: base64 -w 0 gliss-upload-key.jks"
+              exit 1
+            fi
+
+            # Fast pre-flight checks before Gradle runs (never echoes secret values)
+            if ! keytool -list -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASSWORD" >/dev/null 2>&1; then
+              echo "::error::STORE_PASSWORD could not open the decoded keystore (or KEYSTORE_BASE64 is invalid). Confirm STORE_PASSWORD and KEYSTORE_BASE64 in GitHub Secrets match the same .jks/.keystore file."
+              exit 1
+            fi
+
+            if ! keytool -list -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASSWORD" -alias upload >/dev/null 2>&1; then
+              echo "::error::Keystore opened, but key alias 'upload' was not found. Rename your alias to 'upload' (keytool -changealias -keystore <file> -alias <old> -destalias upload) and update KEYSTORE_BASE64."
+              exit 1
+            fi
+
+            VERIFY_P12="/tmp/verify-upload-key.p12"
+            rm -f "$VERIFY_P12"
+            if ! keytool -importkeystore \
+              -srckeystore "$KEYSTORE_FILE" \
+              -srcstorepass "$STORE_PASSWORD" \
+              -srcalias upload \
+              -srckeypass "$KEY_PASSWORD" \
+              -destkeystore "$VERIFY_P12" \
+              -deststoretype PKCS12 \
+              -deststorepass "verify-temp-pass" \
+              -noprompt >/dev/null 2>&1; then
+              rm -f "$VERIFY_P12"
+              echo "::error::KEY_PASSWORD could not unlock key alias 'upload'. Confirm KEY_PASSWORD in GitHub Secrets matches the key password."
+              exit 1
+            fi
+            rm -f "$VERIFY_P12"
+            echo "Verified release upload keystore (alias 'upload') successfully."
           else
             echo "Signing secrets not configured; generating ephemeral release keystore for non-debuggable artifacts."
             STORE_PASSWORD="gliss-ci-release"
@@ -156,7 +206,8 @@ jobs:
           export STORE_PASSWORD
           export KEY_PASSWORD
           export VERSION_TAG="$TAG"
-          gradle :app:assembleRelease :app:bundleRelease --no-daemon
+          gradle :app:assembleRelease :app:bundleRelease --no-daemon --no-configuration-cache
+          rm -f "$KEYSTORE_FILE"
           APK_SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
           AAB_SRC=$(find app/build/outputs/bundle/release -name "*.aab" | head -n 1)
           cp "$APK_SRC" "release-artifacts/Gliss-${TAG}-release.apk"

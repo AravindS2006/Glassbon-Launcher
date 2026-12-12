@@ -59,14 +59,21 @@ Because Gliss Launcher declares `GlissLockAccessibilityService` (`BIND_ACCESSIBI
 
 Google Play requires a signed **Android App Bundle (`.aab`)** signed with your permanent upload keystore:
 
-1. Generate your upload keystore once (keep it backed up privately — never commit `.jks` files to Git):
+1. Generate your upload keystore once (keep it backed up privately — never commit `.jks` files to Git, and keep the alias as `upload`):
    ```bash
    keytool -genkey -v -keystore gliss-upload-key.jks -alias upload \
      -keyalg RSA -keysize 2048 -validity 10000
    ```
+   Verify your password and alias locally before adding secrets:
+   ```bash
+   keytool -list -keystore gliss-upload-key.jks -alias upload
+   ```
 2. Add GitHub Actions secrets in **Settings → Secrets and variables → Actions**:
-   - `KEYSTORE_BASE64`: `base64 -w 0 gliss-upload-key.jks`
-   - `STORE_PASSWORD`: your keystore password
-   - `KEY_PASSWORD`: your key password
+   - `KEYSTORE_BASE64`:
+     - Linux: `base64 -w 0 gliss-upload-key.jks`
+     - macOS: `base64 -i gliss-upload-key.jks | tr -d '\n'`
+     - Windows (PowerShell): `[Convert]::ToBase64String([IO.File]::ReadAllBytes("gliss-upload-key.jks"))`
+   - `STORE_PASSWORD`: your exact keystore password (no trailing spaces)
+   - `KEY_PASSWORD`: your exact `upload` key password (for PKCS12 keystores, this is identical to `STORE_PASSWORD`)
 3. Push a version tag (e.g., `git tag v1.0.0 && git push origin v1.0.0`) or run the **Gliss Launcher Android CI & Release** workflow manually.
 4. Download `Gliss-v1.0.0-release.aab` from the GitHub Release and upload it to **Play Console → Testing / Production → Create new release**.
