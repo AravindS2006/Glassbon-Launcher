@@ -96,11 +96,11 @@ class AppIconCache(private val context: Context) {
   }
 
   private fun renderIconBitmap(app: AppInfo, style: IconStyle): Bitmap? {
-    val candidates = resolveDrawableCandidates(app)
-    if (candidates.isEmpty()) return null
     val sizePx = 72
+    val attempted = if (style == IconStyle.DOT_MONO) ArrayList<Drawable>(4) else null
 
-    for (rawDrawable in candidates) {
+    for (rawDrawable in resolveDrawableCandidates(app)) {
+      attempted?.add(rawDrawable)
       val rendered = runCatching {
         val drawable = cloneDrawable(rawDrawable)
         when (style) {
@@ -116,8 +116,8 @@ class AppIconCache(private val context: Context) {
     }
 
     // Final non-blank safeguard using original full-color drawable if monochrome pass produced nothing
-    if (style == IconStyle.DOT_MONO) {
-      for (rawDrawable in candidates) {
+    if (attempted != null) {
+      for (rawDrawable in attempted) {
         val fallback = runCatching {
           renderOriginalDrawable(cloneDrawable(rawDrawable), sizePx)
         }.getOrNull() ?: continue
@@ -147,47 +147,41 @@ class AppIconCache(private val context: Context) {
     return mutated
   }
 
-  private fun resolveDrawableCandidates(app: AppInfo): List<Drawable> {
+  private fun resolveDrawableCandidates(app: AppInfo): Sequence<Drawable> = sequence {
     val component = ComponentName(app.packageName, app.activityName)
     val densityDpi = context.resources.displayMetrics.densityDpi
     val pm = context.packageManager
-    val candidates = ArrayList<Drawable>(8)
 
-    runCatching {
-      val activityInfo = launcherApps
+    val activityInfo = runCatching {
+      launcherApps
         ?.getActivityList(app.packageName, Process.myUserHandle())
         ?.firstOrNull { it.componentName == component }
-      if (activityInfo != null) {
-        runCatching { activityInfo.getIcon(densityDpi) }.getOrNull()?.let { candidates.add(it) }
-        if (densityDpi != 0) {
-          runCatching { activityInfo.getIcon(0) }.getOrNull()?.let { candidates.add(it) }
-        }
-        runCatching { activityInfo.getBadgedIcon(densityDpi) }.getOrNull()?.let { candidates.add(it) }
+    }.getOrNull()
+    if (activityInfo != null) {
+      runCatching { activityInfo.getIcon(densityDpi) }.getOrNull()?.let { yield(it) }
+      if (densityDpi != 0) {
+        runCatching { activityInfo.getIcon(0) }.getOrNull()?.let { yield(it) }
       }
+      runCatching { activityInfo.getBadgedIcon(densityDpi) }.getOrNull()?.let { yield(it) }
     }
-    runCatching { pm.getActivityIcon(component) }.getOrNull()?.let { candidates.add(it) }
+    runCatching { pm.getActivityIcon(component) }.getOrNull()?.let { yield(it) }
     runCatching {
       val mainIntent = android.content.Intent.makeMainActivity(component)
       @Suppress("DEPRECATION")
       pm.resolveActivity(mainIntent, 0)?.loadIcon(pm)
-    }.getOrNull()?.let { candidates.add(it) }
-    runCatching {
-      val appInfo = pm.getApplicationInfo(app.packageName, 0)
-      appInfo.loadUnbadgedIcon(pm)
-    }.getOrNull()?.let { candidates.add(it) }
-    runCatching { pm.getApplicationIcon(app.packageName) }.getOrNull()?.let { candidates.add(it) }
-    runCatching {
-      val appInfo = pm.getApplicationInfo(app.packageName, 0)
-      if (appInfo.icon != 0) {
+    }.getOrNull()?.let { yield(it) }
+    val appInfo = runCatching { pm.getApplicationInfo(app.packageName, 0) }.getOrNull()
+    if (appInfo != null) {
+      runCatching { appInfo.loadUnbadgedIcon(pm) }.getOrNull()?.let { yield(it) }
+    }
+    runCatching { pm.getApplicationIcon(app.packageName) }.getOrNull()?.let { yield(it) }
+    if (appInfo != null && appInfo.icon != 0) {
+      runCatching {
         val appRes = pm.getResourcesForApplication(appInfo)
         appRes.getDrawableForDensity(appInfo.icon, densityDpi, null)
-      } else {
-        null
-      }
-    }.getOrNull()?.let { candidates.add(it) }
-    runCatching { pm.defaultActivityIcon }.getOrNull()?.let { candidates.add(it) }
-
-    return candidates
+      }.getOrNull()?.let { yield(it) }
+    }
+    runCatching { pm.defaultActivityIcon }.getOrNull()?.let { yield(it) }
   }
 
   private fun countVisiblePixels(bitmap: Bitmap): Int {

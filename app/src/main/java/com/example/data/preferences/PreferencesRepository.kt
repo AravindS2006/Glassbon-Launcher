@@ -2,17 +2,21 @@ package com.example.data.preferences
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 private object MistDataStoreRegistry {
@@ -23,6 +27,7 @@ private object MistDataStoreRegistry {
     val key = runCatching { appCtx.filesDir.canonicalPath }.getOrDefault(appCtx.packageName)
     return stores.computeIfAbsent(key) {
       PreferenceDataStoreFactory.create(
+        corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
         produceFile = { appCtx.preferencesDataStoreFile("mist_launcher_preferences") }
       )
     }
@@ -68,7 +73,15 @@ class PreferencesRepository(private val context: Context) {
     val FAVORITES_SEEDED = booleanPreferencesKey("favorites_seeded")
   }
 
-  val preferences: Flow<LauncherPreferences> = dataStore.data.map { prefs ->
+  val preferences: Flow<LauncherPreferences> = dataStore.data
+    .catch { exception ->
+      if (exception is IOException) {
+        emit(emptyPreferences())
+      } else {
+        throw exception
+      }
+    }
+    .map { prefs ->
     val orderedFavorites = decodeFavorites(prefs[Keys.FAVORITE_KEYS_ORDERED])
 
     LauncherPreferences(

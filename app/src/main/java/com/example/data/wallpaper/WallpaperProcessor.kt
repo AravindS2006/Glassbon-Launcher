@@ -57,6 +57,10 @@ class WallpaperProcessor(private val context: Context) {
   fun clearCustomWallpaperFiles() {
     val dir = File(context.filesDir, "wallpapers")
     dir.listFiles()?.forEach { it.delete() }
+    trimCache()
+  }
+
+  fun trimCache() {
     synchronized(cacheLock) {
       cachedConfigKey = null
       cachedResult = null
@@ -121,40 +125,60 @@ class WallpaperProcessor(private val context: Context) {
   }
 
   private fun decodeSampledFromResource(resId: Int, maxDimension: Int): Bitmap? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeResource(context.resources, resId, bounds)
-    val sampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
-    val opts = BitmapFactory.Options().apply {
-      inSampleSize = sampleSize
-      inPreferredConfig = Bitmap.Config.RGB_565
+    return try {
+      val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+      BitmapFactory.decodeResource(context.resources, resId, bounds)
+      if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+      val sampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
+      val opts = BitmapFactory.Options().apply {
+        inSampleSize = sampleSize
+        inPreferredConfig = Bitmap.Config.RGB_565
+      }
+      BitmapFactory.decodeResource(context.resources, resId, opts)
+    } catch (_: OutOfMemoryError) {
+      null
+    } catch (_: Exception) {
+      null
     }
-    return BitmapFactory.decodeResource(context.resources, resId, opts)
   }
 
   private fun decodeSampledFromFile(file: File, maxDimension: Int): Bitmap? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.absolutePath, bounds)
-    val sampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
-    val opts = BitmapFactory.Options().apply {
-      inSampleSize = sampleSize
-      inPreferredConfig = Bitmap.Config.RGB_565
+    return try {
+      val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+      BitmapFactory.decodeFile(file.absolutePath, bounds)
+      if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+      val sampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
+      val opts = BitmapFactory.Options().apply {
+        inSampleSize = sampleSize
+        inPreferredConfig = Bitmap.Config.RGB_565
+      }
+      BitmapFactory.decodeFile(file.absolutePath, opts)
+    } catch (_: OutOfMemoryError) {
+      null
+    } catch (_: Exception) {
+      null
     }
-    return BitmapFactory.decodeFile(file.absolutePath, opts)
   }
 
   private fun decodeSampledFromUri(uri: Uri, maxDimension: Int): Bitmap? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    context.contentResolver.openInputStream(uri)?.use { stream ->
-      BitmapFactory.decodeStream(stream, null, bounds)
-    }
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-    val sampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
-    val opts = BitmapFactory.Options().apply {
-      inSampleSize = sampleSize
-      inPreferredConfig = Bitmap.Config.RGB_565
-    }
-    return context.contentResolver.openInputStream(uri)?.use { stream ->
-      BitmapFactory.decodeStream(stream, null, opts)
+    return try {
+      val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+      context.contentResolver.openInputStream(uri)?.use { stream ->
+        BitmapFactory.decodeStream(stream, null, bounds)
+      }
+      if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+      val sampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
+      val opts = BitmapFactory.Options().apply {
+        inSampleSize = sampleSize
+        inPreferredConfig = Bitmap.Config.RGB_565
+      }
+      context.contentResolver.openInputStream(uri)?.use { stream ->
+        BitmapFactory.decodeStream(stream, null, opts)
+      }
+    } catch (_: OutOfMemoryError) {
+      null
+    } catch (_: Exception) {
+      null
     }
   }
 
@@ -232,12 +256,21 @@ class WallpaperProcessor(private val context: Context) {
     )
   }
 
-  private fun createBlurredVariant(source: Bitmap, radius: Int): Bitmap {
-    val targetWidth = 180
-    val aspect = source.height.toFloat() / source.width.toFloat().coerceAtLeast(1f)
-    val targetHeight = (targetWidth * aspect).toInt().coerceIn(100, 380)
-    val small = Bitmap.createScaledBitmap(source, targetWidth, targetHeight, true)
-    return fastBoxBlur(small, radius.coerceIn(2, 18))
+  private fun createBlurredVariant(source: Bitmap, radius: Int): Bitmap? {
+    return try {
+      val targetWidth = 180
+      val aspect = source.height.toFloat() / source.width.toFloat().coerceAtLeast(1f)
+      val targetHeight = (targetWidth * aspect).toInt().coerceIn(100, 380)
+      val small = Bitmap.createScaledBitmap(source, targetWidth, targetHeight, true)
+      val blurred = fastBoxBlur(small, radius.coerceIn(2, 18))
+      // Never recycle source if createScaledBitmap returned source itself (same dimensions).
+      if (small !== source && small !== blurred) {
+        small.recycle()
+      }
+      blurred
+    } catch (_: OutOfMemoryError) {
+      null
+    }
   }
 
   private fun fastBoxBlur(bitmap: Bitmap, radius: Int): Bitmap {
@@ -303,7 +336,6 @@ class WallpaperProcessor(private val context: Context) {
 
     val result = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
     result.setPixels(pixels, 0, w, 0, 0, w, h)
-    if (bitmap !== result) bitmap.recycle()
     return result
   }
 

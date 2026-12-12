@@ -372,7 +372,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
       ) { allApps, loading, persistedKey, manuallyUnlinked ->
         LockAppSyncInput(allApps, loading, persistedKey, manuallyUnlinked)
       }.collect { (allApps, loading, persistedKey, manuallyUnlinked) ->
-        if (loading) return@collect
+        if (loading || allApps.isEmpty()) return@collect
 
         val currentKeys = allApps.map { it.componentKey }.toSet()
         val newlyInstalled = if (knownInstalledComponentKeys.isEmpty()) {
@@ -478,6 +478,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
   fun onTrimMemory(level: Int) {
     if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
       iconCache.trimForMemoryPressure()
+      wallpaperProcessor.trimCache()
     }
   }
 
@@ -510,9 +511,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         isAccessibilityLockEnabled = accessibilityEnabled
       )
     }
-    if (accessibilityEnabled && uiState.value.preferences.accessibilityLockDeclined) {
+    if (accessibilityEnabled) {
       viewModelScope.launch {
-        preferencesRepository.setAccessibilityLockDeclined(false)
+        if (preferencesRepository.preferences.first().accessibilityLockDeclined) {
+          preferencesRepository.setAccessibilityLockDeclined(false)
+        }
       }
     }
   }

@@ -117,6 +117,13 @@ fun LauncherRoot(
   var activeHomeScrubSide by remember { mutableStateOf<AlphabetRailSide?>(null) }
   val homeScrubPullRatio = remember { mutableFloatStateOf(0f) }
 
+  LaunchedEffect(uiState.isDrawerOpen, uiState.activeOverlay) {
+    if (!uiState.isDrawerOpen || uiState.activeOverlay != LauncherOverlay.NONE) {
+      activeHomeScrubSide = null
+      homeScrubPullRatio.floatValue = 0f
+    }
+  }
+
   // Calmly absorb system Back press when resting on the Home workspace so Android does not finish & reload Home
   val isRestingOnHome = !uiState.isDrawerOpen &&
     uiState.activeOverlay == LauncherOverlay.NONE &&

@@ -15,6 +15,7 @@ import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import android.os.UserHandle
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -78,8 +79,14 @@ class AppRepository(
     }
   }
 
-  private val localeReceiver = object : BroadcastReceiver() {
+  private val systemStateReceiver = object : BroadcastReceiver() {
     override fun onReceive(ctx: Context?, intent: Intent?) {
+      if (intent?.action == Intent.ACTION_EXTERNAL_APPLICATIONS_AVAILABLE ||
+        intent?.action == Intent.ACTION_EXTERNAL_APPLICATIONS_UNAVAILABLE ||
+        intent?.action == Intent.ACTION_USER_UNLOCKED
+      ) {
+        onIconsInvalidated(null)
+      }
       refreshApps()
     }
   }
@@ -101,16 +108,16 @@ class AppRepository(
         addAction(Intent.ACTION_PACKAGE_REPLACED)
         addDataScheme("package")
       }
-      val localeFilter = IntentFilter(Intent.ACTION_LOCALE_CHANGED)
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        context.registerReceiver(packageReceiver, packageFilter, Context.RECEIVER_NOT_EXPORTED)
-        context.registerReceiver(localeReceiver, localeFilter, Context.RECEIVER_NOT_EXPORTED)
-      } else {
-        @Suppress("UnspecifiedRegisterReceiverFlag")
-        context.registerReceiver(packageReceiver, packageFilter)
-        @Suppress("UnspecifiedRegisterReceiverFlag")
-        context.registerReceiver(localeReceiver, localeFilter)
+      val systemFilter = IntentFilter().apply {
+        addAction(Intent.ACTION_LOCALE_CHANGED)
+        addAction(Intent.ACTION_EXTERNAL_APPLICATIONS_AVAILABLE)
+        addAction(Intent.ACTION_EXTERNAL_APPLICATIONS_UNAVAILABLE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+          addAction(Intent.ACTION_USER_UNLOCKED)
+        }
       }
+      ContextCompat.registerReceiver(context, packageReceiver, packageFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
+      ContextCompat.registerReceiver(context, systemStateReceiver, systemFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
     refreshApps()
   }
@@ -122,7 +129,7 @@ class AppRepository(
     refreshJob = null
     runCatching { launcherApps?.unregisterCallback(launcherAppsCallback) }
     runCatching { context.unregisterReceiver(packageReceiver) }
-    runCatching { context.unregisterReceiver(localeReceiver) }
+    runCatching { context.unregisterReceiver(systemStateReceiver) }
   }
 
   fun refreshIfNeeded(minIntervalMs: Long = 1_000L) {
@@ -152,44 +159,50 @@ class AppRepository(
 
     val rawList: List<AppInfo> = if (launcherEntries.isNotEmpty()) {
       launcherEntries.mapNotNull { info ->
-        val component = info.componentName
-        if (component.packageName == ownPackage) return@mapNotNull null
-        val label = info.label?.toString()?.trim().takeUnless { it.isNullOrEmpty() }
-          ?: component.packageName
-        val isSystem = (info.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-        AppInfo(
-          label = label,
-          packageName = component.packageName,
-          activityName = component.className,
-          componentKey = "${component.packageName}/${component.className}",
-          sectionChar = AppIndexHelper.computeSectionChar(label, locale),
-          isSystemApp = isSystem
-        )
+        runCatching {
+          val component = info.componentName
+          if (component.packageName == ownPackage) return@mapNotNull null
+          val label = info.label?.toString()?.trim().takeUnless { it.isNullOrEmpty() }
+            ?: component.packageName
+          val isSystem = (info.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+          AppInfo(
+            label = label,
+            packageName = component.packageName,
+            activityName = component.className,
+            componentKey = "${component.packageName}/${component.className}",
+            sectionChar = AppIndexHelper.computeSectionChar(label, locale),
+            isSystemApp = isSystem
+          )
+        }.getOrNull()
       }
     } else {
       val mainIntent = Intent(Intent.ACTION_MAIN).apply {
         addCategory(Intent.CATEGORY_LAUNCHER)
       }
-      val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        pm.queryIntentActivities(mainIntent, PackageManager.ResolveInfoFlags.of(0L))
-      } else {
-        @Suppress("DEPRECATION")
-        pm.queryIntentActivities(mainIntent, 0)
-      }
+      val resolved = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+          pm.queryIntentActivities(mainIntent, PackageManager.ResolveInfoFlags.of(0L))
+        } else {
+          @Suppress("DEPRECATION")
+          pm.queryIntentActivities(mainIntent, 0)
+        }
+      }.getOrDefault(emptyList())
       resolved.mapNotNull { ri ->
-        val ai = ri.activityInfo ?: return@mapNotNull null
-        if (ai.packageName == ownPackage) return@mapNotNull null
-        val label = ri.loadLabel(pm)?.toString()?.trim().takeUnless { it.isNullOrEmpty() }
-          ?: ai.packageName
-        val appFlags = ai.applicationInfo?.flags ?: 0
-        AppInfo(
-          label = label,
-          packageName = ai.packageName,
-          activityName = ai.name,
-          componentKey = "${ai.packageName}/${ai.name}",
-          sectionChar = AppIndexHelper.computeSectionChar(label, locale),
-          isSystemApp = (appFlags and ApplicationInfo.FLAG_SYSTEM) != 0
-        )
+        runCatching {
+          val ai = ri.activityInfo ?: return@mapNotNull null
+          if (ai.packageName == ownPackage) return@mapNotNull null
+          val label = ri.loadLabel(pm)?.toString()?.trim().takeUnless { it.isNullOrEmpty() }
+            ?: ai.packageName
+          val appFlags = ai.applicationInfo?.flags ?: 0
+          AppInfo(
+            label = label,
+            packageName = ai.packageName,
+            activityName = ai.name,
+            componentKey = "${ai.packageName}/${ai.name}",
+            sectionChar = AppIndexHelper.computeSectionChar(label, locale),
+            isSystemApp = (appFlags and ApplicationInfo.FLAG_SYSTEM) != 0
+          )
+        }.getOrNull()
       }
     }
 
