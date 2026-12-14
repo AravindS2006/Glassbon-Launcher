@@ -79,6 +79,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -142,6 +143,7 @@ fun AppDrawerScreen(
   hideRightAlphabetRail: Boolean = false,
   hideLeftAlphabetRail: Boolean = false,
   homeScrubPullProvider: () -> Float = { 0f },
+  onPullDismissFractionChanged: (Float) -> Unit = {},
   onJumpTargetHandled: () -> Unit = {},
   onLaunchApp: (AppInfo) -> Unit,
   onLongPressApp: (AppInfo) -> Unit,
@@ -189,9 +191,19 @@ fun AppDrawerScreen(
   val dismissThresholdPx = with(density) { 64.dp.toPx() }
   val maxPullPx = with(density) { 260.dp.toPx() }
   val flingVelocityThresholdPx = with(density) { 450.dp.toPx() }
+  val currentOnPullDismissFractionChanged by rememberUpdatedState(onPullDismissFractionChanged)
 
   LaunchedEffect(uiState.isDrawerOpen) {
     pullDownOffset.snapTo(0f)
+    currentOnPullDismissFractionChanged(0f)
+  }
+
+  // Feed pull-to-dismiss ratio smoothly into LauncherRoot's frosted backdrop & Home parallax (0 recompositions)
+  LaunchedEffect(pullDownOffset, dismissThresholdPx) {
+    snapshotFlow { (pullDownOffset.value / (dismissThresholdPx * 2.2f)).coerceIn(0f, 1f) }
+      .collect { frac ->
+        currentOnPullDismissFractionChanged(frac)
+      }
   }
 
   LaunchedEffect(uiState.isSearchActive, uiState.searchQuery) {
@@ -223,7 +235,7 @@ fun AppDrawerScreen(
         } else {
           pullDownOffset.animateTo(
             targetValue = 0f,
-            animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium)
+            animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
           )
         }
       }
@@ -734,6 +746,7 @@ fun AppDrawerScreen(
           DrawerSearchHeader(
             query = uiState.searchQuery,
             autoFocus = prefs.searchAutoFocusKeyboard,
+            lowPowerMode = effectiveLowEffects,
             onQueryChange = onSearchQueryChange,
             onClear = { onSearchQueryChange("") },
             onClose = {
@@ -760,7 +773,7 @@ fun AppDrawerScreen(
           ) {
             Box(
               modifier = Modifier
-                .size(width = 88.dp, height = 26.dp)
+                .size(width = 92.dp, height = 26.dp)
                 .clip(CircleShape)
                 .clickable(
                   interactionSource = remember { MutableInteractionSource() },
@@ -776,9 +789,12 @@ fun AppDrawerScreen(
             ) {
               Box(
                 modifier = Modifier
-                  .size(width = 36.dp, height = 3.dp)
+                  .size(width = 42.dp, height = 3.5.dp)
                   .clip(CircleShape)
-                  .background(Color(0x55FFFFFF))
+                  .background(
+                    if (effectiveLowEffects) SolidColor(Color(0x66FFFFFF))
+                    else DRAWER_HANDLE_PEARL_BRUSH
+                  )
               )
             }
 
@@ -818,6 +834,7 @@ fun AppDrawerScreen(
           val useSans = prefs.typographyStyle == TypographyStyle.CLEAN_SANS
           val isItalic = prefs.typographyStyle == TypographyStyle.SERIF_ITALIC
           val favoritesTitle = stringResource(R.string.favorites_section_title)
+          val isScrollInProgressProvider = remember(listState) { { listState.isScrollInProgress } }
 
           LazyColumn(
             state = listState,
@@ -859,7 +876,7 @@ fun AppDrawerScreen(
                     hapticFeedback = prefs.hapticFeedback,
                     reducedMotion = effectiveReducedMotion,
                     lowPowerMode = effectiveLowEffects,
-                    isScrollInProgressProvider = { listState.isScrollInProgress },
+                    isScrollInProgressProvider = isScrollInProgressProvider,
                     onLaunchApp = onLaunchApp,
                     onLongPressApp = onLongPressApp,
                     modifier = spotlightModifier
@@ -872,7 +889,8 @@ fun AppDrawerScreen(
                     isFavoritesHeader = rowItem.isFavoritesHeader,
                     useSans = useSans || rowItem.isFavoritesHeader,
                     lowPowerMode = effectiveLowEffects,
-                    isHighlightedProvider = { focusedSectionProvider() == rowSectionKey },
+                    rowSectionKey = rowSectionKey,
+                    focusedSectionProvider = focusedSectionProvider,
                     modifier = spotlightModifier
                       .padding(
                         top = if (rowItem.isFavoritesHeader) 8.dp else 18.dp,
@@ -895,8 +913,9 @@ fun AppDrawerScreen(
                     hapticFeedback = prefs.hapticFeedback,
                     reducedMotion = effectiveReducedMotion,
                     lowPowerMode = effectiveLowEffects,
-                    isHighlightedProvider = { focusedSectionProvider() == rowSectionKey },
-                    isScrollInProgressProvider = { listState.isScrollInProgress },
+                    rowSectionKey = rowSectionKey,
+                    focusedSectionProvider = focusedSectionProvider,
+                    isScrollInProgressProvider = isScrollInProgressProvider,
                     onClick = { onLaunchApp(app) },
                     onLongClick = { onLongPressApp(app) },
                     modifier = spotlightModifier
@@ -1091,7 +1110,8 @@ private fun DrawerAppRow(
   reducedMotion: Boolean,
   lowPowerMode: Boolean,
   highlightQuery: String = "",
-  isHighlightedProvider: () -> Boolean = { false },
+  rowSectionKey: String? = null,
+  focusedSectionProvider: (() -> String?)? = null,
   isScrollInProgressProvider: () -> Boolean = { false },
   onClick: () -> Unit,
   onLongClick: () -> Unit,
@@ -1100,7 +1120,6 @@ private fun DrawerAppRow(
   val haptics = LocalMistHaptics.current
   val interactionSource = remember(app.componentKey) { MutableInteractionSource() }
   val isPressed by interactionSource.collectIsPressedAsState()
-  val rowShape = remember { RoundedCornerShape(14.dp) }
   val anchoredLabel = remember(app.label, highlightQuery) {
     if (highlightQuery.isBlank()) buildOvpAppLabel(app.label)
     else buildSearchHighlightedLabel(app.label, highlightQuery)
@@ -1111,13 +1130,28 @@ private fun DrawerAppRow(
     modifier = modifier
       .fillMaxWidth()
       .heightIn(min = 52.dp)
-      .clip(rowShape)
       .drawBehind {
-        if (isHighlightedProvider() || isPressed) {
-          drawRoundRect(
-            color = Color(if (isPressed) 0x1AFFFFFF else 0x0DFFFFFF),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(14.dp.toPx(), 14.dp.toPx())
-          )
+        val isHighlighted = rowSectionKey != null && focusedSectionProvider?.invoke() == rowSectionKey
+        if (isHighlighted || isPressed) {
+          val cr = androidx.compose.ui.geometry.CornerRadius(14.dp.toPx(), 14.dp.toPx())
+          if (lowPowerMode) {
+            drawRoundRect(
+              color = Color(if (isPressed) 0x1EFFFFFF else 0x0FFFFFFF),
+              cornerRadius = cr
+            )
+          } else {
+            drawRoundRect(
+              brush = if (isPressed) ROW_PRESSED_GLASS_BRUSH else ROW_SPOTLIGHT_GLASS_BRUSH,
+              cornerRadius = cr
+            )
+            if (isHighlighted) {
+              drawRoundRect(
+                color = Color(0x28FFFFFF),
+                cornerRadius = cr,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.75.dp.toPx())
+              )
+            }
+          }
         }
       }
       .combinedClickable(
@@ -1172,6 +1206,7 @@ private fun DrawerAppRow(
 private fun DrawerSearchHeader(
   query: String,
   autoFocus: Boolean,
+  lowPowerMode: Boolean,
   onQueryChange: (String) -> Unit,
   onClear: () -> Unit,
   onClose: () -> Unit,
@@ -1189,8 +1224,9 @@ private fun DrawerSearchHeader(
 
   GlassSurface(
     modifier = modifier.widthIn(max = 600.dp),
-    shape = RoundedCornerShape(18.dp),
-    backgroundColor = Color(0xCC171719)
+    shape = RoundedCornerShape(22.dp),
+    backgroundColor = Color(0xB8161820),
+    lowPowerMode = lowPowerMode
   ) {
     Row(
       verticalAlignment = Alignment.CenterVertically,
@@ -1319,6 +1355,7 @@ private fun SearchResultsList(
   } else {
     val isItalic = prefs.typographyStyle == TypographyStyle.SERIF_ITALIC
     val useSans = prefs.typographyStyle == TypographyStyle.CLEAN_SANS
+    val isSearchScrollingProvider = remember(listState) { { listState.isScrollInProgress } }
 
     LazyColumn(
       state = listState,
@@ -1343,7 +1380,7 @@ private fun SearchResultsList(
           reducedMotion = prefs.effectiveReducedMotion,
           lowPowerMode = prefs.effectiveLowEffects,
           highlightQuery = query,
-          isScrollInProgressProvider = { listState.isScrollInProgress },
+          isScrollInProgressProvider = isSearchScrollingProvider,
           onClick = { onLaunchApp(app) },
           onLongClick = { onLongPressApp(app) }
         )
@@ -1351,3 +1388,15 @@ private fun SearchResultsList(
     }
   }
 }
+
+private val DRAWER_HANDLE_PEARL_BRUSH = Brush.horizontalGradient(
+  colors = listOf(Color(0x3DFFFFFF), Color(0xA8FFFFFF), Color(0x3DFFFFFF))
+)
+
+private val ROW_SPOTLIGHT_GLASS_BRUSH = Brush.horizontalGradient(
+  colors = listOf(Color(0x1EFFFFFF), Color(0x0EFFFFFF), Color(0x05FFFFFF))
+)
+
+private val ROW_PRESSED_GLASS_BRUSH = Brush.horizontalGradient(
+  colors = listOf(Color(0x2EFFFFFF), Color(0x1AFFFFFF), Color(0x0DFFFFFF))
+)

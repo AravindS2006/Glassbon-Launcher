@@ -552,10 +552,11 @@ private fun AlphabetWaveBubble(
         scaleX = s
         scaleY = s
       }
-      .size(54.dp)
+      .size(56.dp)
       .drawBehind {
-        drawCircle(color = MistColors.AlphabetBubbleFill)
-        drawCircle(brush = BUBBLE_RIM_BRUSH, style = Stroke(width = 0.9.dp.toPx()))
+        drawCircle(brush = BUBBLE_BODY_BRUSH)
+        drawCircle(brush = BUBBLE_MENISCUS_BRUSH, radius = size.minDimension * 0.44f)
+        drawCircle(brush = BUBBLE_RIM_BRUSH, style = Stroke(width = 1.05.dp.toPx()))
       },
     contentAlignment = Alignment.Center
   ) {
@@ -676,6 +677,14 @@ private fun AlphabetLetterColumn(
     }
   }
 }
+
+private val BUBBLE_BODY_BRUSH = Brush.verticalGradient(
+  colors = listOf(Color(0xE22C303D), Color(0xD4141720))
+)
+
+private val BUBBLE_MENISCUS_BRUSH = Brush.verticalGradient(
+  colors = listOf(Color(0x38FFFFFF), Color.Transparent)
+)
 
 private val BUBBLE_RIM_BRUSH = Brush.linearGradient(
   listOf(MistColors.SpecularRimTop, MistColors.SpecularRimMid, MistColors.SpecularRimBottom)

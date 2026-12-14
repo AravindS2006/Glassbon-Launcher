@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -16,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -63,46 +66,21 @@ fun MistAppIcon(
     if (isGlassMono) null else RoundedCornerShape((tileSize.value * 0.30f).dp)
   }
 
-  // Re-reads once iconBitmap finishes loading; provides pre-attentive brand hue pop-out without breaking glass cohesion
-  val accentArgb = remember(app.componentKey, iconBitmap) {
-    if (isGlassMono) iconCache.getAccentColor(app.componentKey) else null
-  }
-  val accentColor = remember(accentArgb) { accentArgb?.let { Color(it) } }
-  val chromaticSheenBrush = remember(accentColor, lowPowerMode) {
-    if (accentColor != null && !lowPowerMode) {
-      Brush.verticalGradient(
-        colors = listOf(
-          accentColor.copy(alpha = 0.30f),
-          accentColor.copy(alpha = 0.08f),
-          Color.Transparent
-        )
-      )
-    } else {
-      null
-    }
-  }
-  val chromaticRimBrush = remember(accentColor, lowPowerMode) {
-    if (accentColor != null && !lowPowerMode) {
-      Brush.linearGradient(
-        colors = listOf(
-          accentColor.copy(alpha = 0.56f),
-          MistColors.SpecularRimMid,
-          accentColor.copy(alpha = 0.22f)
-        )
-      )
-    } else {
-      null
-    }
+  // Quantize extracted brand hue into a 12-entry static Liquid Crystal Prism shader table
+  // -> ZERO per-app GPU Brush allocations during 120Hz scroll while preserving pre-attentive color pop-out!
+  val prismStyle: LiquidPrismStyle? = remember(app.componentKey, iconBitmap, isGlassMono) {
+    if (!isGlassMono) null
+    else iconCache.getAccentColor(app.componentKey)?.let { LiquidPrismPalette.forArgb(it) }
   }
 
-  // In Ultra-Smooth: single-pass frosted squircle + chromatic inner sheen + specular rim.
-  // In Low Power: minimal solid squircle + thin chromatic-kissed hairline stroke (zero gradient passes).
+  // Ultra-Smooth: translucent liquid-crystal squircle + chromatic refraction sheen + pearl meniscus + specular rim.
+  // Low Power: minimal solid squircle + thin chromatic-kissed hairline stroke (zero gradient passes).
   val tileModifier = if (isGlassMono) {
     if (lowPowerMode) {
       val flatColor = if (highContrastBackdrop) Color(0xD215161A) else MistColors.IconTileFillBottom
-      val borderColor = accentColor?.copy(alpha = 0.44f) ?: MistColors.FrostedPanelBorder
+      val borderColor = prismStyle?.lowPowerBorder ?: MistColors.FrostedPanelBorder
       Modifier.drawBehind {
-        val radius = size.width * 0.30f
+        val radius = size.width * 0.31f
         val corner = CornerRadius(radius, radius)
         drawRoundRect(
           color = flatColor,
@@ -116,11 +94,11 @@ fun MistAppIcon(
       }
     } else {
       val fillBrush = if (highContrastBackdrop) TILE_FILL_CONTRAST_BRUSH else TILE_FILL_BRUSH
-      val sheenBrush = chromaticSheenBrush ?: INNER_SHEEN_BRUSH
-      val rimBrush = chromaticRimBrush ?: RIM_HIGHLIGHT_BRUSH
-      val sheenHeightFraction = if (chromaticSheenBrush != null) 0.62f else 0.42f
+      val sheenBrush = prismStyle?.sheenBrush ?: INNER_SHEEN_BRUSH
+      val rimBrush = prismStyle?.rimBrush ?: RIM_HIGHLIGHT_BRUSH
+      val sheenHeightFraction = if (prismStyle != null) 0.68f else 0.44f
       Modifier.drawBehind {
-        val radius = size.width * 0.30f
+        val radius = size.width * 0.31f
         val corner = CornerRadius(radius, radius)
         drawRoundRect(
           brush = fillBrush,
@@ -131,10 +109,17 @@ fun MistAppIcon(
           size = Size(size.width, size.height * sheenHeightFraction),
           cornerRadius = corner
         )
+        // Delicate liquid crystal upper meniscus pinpoint gleam
+        drawRoundRect(
+          brush = PEARL_MENISCUS_BRUSH,
+          topLeft = Offset(size.width * 0.14f, size.height * 0.04f),
+          size = Size(size.width * 0.72f, size.height * 0.16f),
+          cornerRadius = CornerRadius(radius * 0.6f, radius * 0.6f)
+        )
         drawRoundRect(
           brush = rimBrush,
           cornerRadius = corner,
-          style = Stroke(width = 0.95.dp.toPx())
+          style = Stroke(width = 1.0.dp.toPx())
         )
       }
     }
@@ -147,7 +132,7 @@ fun MistAppIcon(
       .size(tileSize)
       .then(
         if (reducedMotion) Modifier else Modifier.graphicsLayer {
-          val s = if (isPressed) 0.92f else 1f
+          val s = if (isPressed) 0.91f else 1f
           scaleX = s
           scaleY = s
         }
@@ -176,12 +161,55 @@ fun MistAppIcon(
   }
 }
 
+@Immutable
+private data class LiquidPrismStyle(
+  val sheenBrush: Brush,
+  val rimBrush: Brush,
+  val lowPowerBorder: Color
+)
+
+/**
+ * 12 pre-allocated spectral liquid-glass buckets (30° hue increments).
+ * Eliminates per-icon Skia gradient shader allocations during rapid 120Hz scrolling.
+ */
+private object LiquidPrismPalette {
+  private val buckets: Array<LiquidPrismStyle> = Array(12) { idx ->
+    val hue = idx * 30f
+    val argb = AndroidColor.HSVToColor(255, floatArrayOf(hue, 0.58f, 0.94f))
+    val c = Color(argb)
+    LiquidPrismStyle(
+      sheenBrush = Brush.verticalGradient(
+        colors = listOf(
+          c.copy(alpha = 0.34f),
+          c.copy(alpha = 0.11f),
+          Color.Transparent
+        )
+      ),
+      rimBrush = Brush.linearGradient(
+        colors = listOf(
+          c.copy(alpha = 0.64f),
+          MistColors.SpecularRimMid,
+          c.copy(alpha = 0.28f)
+        )
+      ),
+      lowPowerBorder = c.copy(alpha = 0.46f)
+    )
+  }
+
+  fun forArgb(argb: Int): LiquidPrismStyle {
+    val hsv = FloatArray(3)
+    AndroidColor.colorToHSV(argb, hsv)
+    val idx = (((hsv[0] + 15f) % 360f) / 30f).toInt().coerceIn(0, buckets.lastIndex)
+    return buckets[idx]
+  }
+}
+
 private val TILE_FILL_BRUSH = Brush.verticalGradient(
   colors = listOf(MistColors.IconTileFillTop, MistColors.IconTileFillBottom)
 )
 
 private val TILE_FILL_CONTRAST_BRUSH = Brush.verticalGradient(
-  colors = listOf(Color(0xD8202126), Color(0xCC111215))
+  colors = listOf(Color(0xDE22242C), Color(0xD0111218))
 )
 
 private val RIM_HIGHLIGHT_BRUSH = Brush.linearGradient(
@@ -194,4 +222,8 @@ private val RIM_HIGHLIGHT_BRUSH = Brush.linearGradient(
 
 private val INNER_SHEEN_BRUSH = Brush.verticalGradient(
   colors = listOf(MistColors.InnerTopSheen, Color.Transparent)
+)
+
+private val PEARL_MENISCUS_BRUSH = Brush.verticalGradient(
+  colors = listOf(Color(0x36FFFFFF), Color.Transparent)
 )

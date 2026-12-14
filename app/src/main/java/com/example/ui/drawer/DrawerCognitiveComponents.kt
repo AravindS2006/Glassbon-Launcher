@@ -6,6 +6,8 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
@@ -38,8 +41,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -63,16 +68,17 @@ import com.example.core.haptics.LocalMistHaptics
 import com.example.core.haptics.MistHapticEvent
 import com.example.data.apps.AppInfo
 import com.example.data.preferences.IconStyle
+import com.example.ui.components.LIQUID_GLASS_RIM_BRUSH
 import com.example.ui.components.MistAppIcon
 import com.example.ui.theme.EditorialDisplayFontFamily
 import com.example.ui.theme.FunctionalSansFontFamily
 import com.example.ui.theme.MistColors
 
 /**
- * Intent-first frosted search trigger placed directly below the drawer handle.
+ * Floating translucent Liquid Crystal Search Capsule placed directly below the drawer handle.
  *
- * Psychologically counters Norman capture errors by offering effortless 2-keystroke recall
- * before the user falls into passive list scrolling.
+ * Lets the frosted wallpaper refract straight through while offering instant 2-keystroke recall
+ * before passive scrolling triggers habit capture errors.
  */
 @Composable
 internal fun DrawerQuickSearchPill(
@@ -84,9 +90,36 @@ internal fun DrawerQuickSearchPill(
 ) {
   val haptics = LocalMistHaptics.current
   val cd = stringResource(R.string.cd_drawer_quick_search)
-  val pillShape = remember { RoundedCornerShape(15.dp) }
-  val fillColor = if (lowPowerMode) Color(0xC0141519) else Color(0x9C16171C)
-  val borderColor = if (lowPowerMode) Color(0x28FFFFFF) else Color(0x34FFFFFF)
+  val pillShape = CAPSULE_SHAPE
+
+  val surfaceModifier = if (lowPowerMode) {
+    Modifier
+      .clip(pillShape)
+      .background(Color(0xC213151A))
+      .border(width = 0.8.dp, color = Color(0x30FFFFFF), shape = pillShape)
+  } else {
+    Modifier
+      .clip(pillShape)
+      .drawWithCache {
+        val bodyBrush = Brush.verticalGradient(
+          colors = listOf(Color(0x36FFFFFF), Color(0x181D212B), Color(0x28101218))
+        )
+        val meniscusBrush = Brush.verticalGradient(
+          colors = listOf(Color(0x34FFFFFF), Color.Transparent),
+          startY = 0f,
+          endY = (size.height * 0.46f).coerceAtLeast(1f)
+        )
+        onDrawBehind {
+          drawRect(brush = bodyBrush)
+          drawRect(
+            brush = meniscusBrush,
+            topLeft = Offset.Zero,
+            size = Size(size.width, size.height * 0.46f)
+          )
+        }
+      }
+      .border(width = 0.95.dp, brush = LIQUID_GLASS_RIM_BRUSH, shape = pillShape)
+  }
 
   Box(
     modifier = modifier
@@ -94,9 +127,7 @@ internal fun DrawerQuickSearchPill(
       .widthIn(max = 560.dp)
       .heightIn(min = 48.dp)
       .padding(horizontal = 20.dp, vertical = 2.dp)
-      .clip(pillShape)
-      .background(fillColor)
-      .border(width = 0.85.dp, color = borderColor, shape = pillShape)
+      .then(surfaceModifier)
       .clickable(
         interactionSource = remember { MutableInteractionSource() },
         indication = ripple(bounded = true, color = MistColors.PureWhite),
@@ -116,12 +147,12 @@ internal fun DrawerQuickSearchPill(
       verticalAlignment = Alignment.CenterVertically,
       modifier = Modifier
         .fillMaxWidth()
-        .padding(horizontal = 14.dp, vertical = 10.dp)
+        .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
       Icon(
         imageVector = Icons.Rounded.Search,
         contentDescription = null,
-        tint = MistColors.OffWhite.copy(alpha = 0.78f),
+        tint = MistColors.PureWhite.copy(alpha = 0.84f),
         modifier = Modifier.size(18.dp)
       )
       Spacer(modifier = Modifier.width(10.dp))
@@ -129,7 +160,9 @@ internal fun DrawerQuickSearchPill(
         text = stringResource(R.string.search_placeholder),
         fontFamily = FunctionalSansFontFamily,
         fontSize = 14.sp,
-        color = MistColors.OffWhite.copy(alpha = 0.68f),
+        fontWeight = FontWeight.Normal,
+        letterSpacing = 0.2.sp,
+        color = MistColors.OffWhite.copy(alpha = 0.78f),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f)
@@ -137,9 +170,10 @@ internal fun DrawerQuickSearchPill(
       if (appCount > 0) {
         Box(
           modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color(0x16FFFFFF))
-            .padding(horizontal = 7.dp, vertical = 2.dp),
+            .clip(CircleShape)
+            .background(Color(0x22FFFFFF))
+            .border(0.6.dp, Color(0x36FFFFFF), CircleShape)
+            .padding(horizontal = 8.dp, vertical = 2.dp),
           contentAlignment = Alignment.Center
         ) {
           Text(
@@ -147,7 +181,7 @@ internal fun DrawerQuickSearchPill(
             fontFamily = FunctionalSansFontFamily,
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
-            color = MistColors.OffWhite.copy(alpha = 0.56f),
+            color = MistColors.OffWhite.copy(alpha = 0.74f),
             maxLines = 1
           )
         }
@@ -157,9 +191,9 @@ internal fun DrawerQuickSearchPill(
 }
 
 /**
- * ACT-R recency quick-recall strip showing up to 4 most-recently-launched apps at the top of the
- * drawer so users can jump straight back to active tasks without scrolling past habit-triggering
- * distractors.
+ * Weightless Liquid Crystal Recent Dock floating at the top of the drawer.
+ * Displays up to 4 most-recently-launched apps with translucent crystal refraction and zero
+ * heavy opaque card feel.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -177,29 +211,64 @@ internal fun DrawerRecentStrip(
 ) {
   if (apps.isEmpty()) return
   val haptics = LocalMistHaptics.current
-  val cardShape = remember { RoundedCornerShape(20.dp) }
-  val cardFill = if (lowPowerMode) Color(0xB8141519) else Color(0x8E15161B)
-  val cardBorder = if (lowPowerMode) Color(0x22FFFFFF) else Color(0x2EFFFFFF)
+  val trayShape = RECENT_TRAY_SHAPE
+
+  val trayModifier = if (lowPowerMode) {
+    Modifier
+      .clip(trayShape)
+      .background(Color(0xB814151A))
+      .border(width = 0.8.dp, color = Color(0x28FFFFFF), shape = trayShape)
+  } else {
+    Modifier
+      .clip(trayShape)
+      .drawWithCache {
+        val bodyBrush = Brush.verticalGradient(
+          colors = listOf(Color(0x2EFFFFFF), Color(0x16191D26), Color(0x240F1117))
+        )
+        val topMeniscus = Brush.verticalGradient(
+          colors = listOf(Color(0x28FFFFFF), Color.Transparent),
+          startY = 0f,
+          endY = (size.height * 0.34f).coerceAtLeast(1f)
+        )
+        onDrawBehind {
+          drawRect(brush = bodyBrush)
+          drawRect(
+            brush = topMeniscus,
+            topLeft = Offset.Zero,
+            size = Size(size.width, size.height * 0.34f)
+          )
+        }
+      }
+      .border(width = 0.95.dp, brush = LIQUID_GLASS_RIM_BRUSH, shape = trayShape)
+  }
 
   Column(
     modifier = modifier
       .fillMaxWidth()
       .padding(top = 4.dp, bottom = 10.dp)
-      .clip(cardShape)
-      .background(cardFill)
-      .border(width = 0.85.dp, color = cardBorder, shape = cardShape)
+      .then(trayModifier)
       .padding(horizontal = 12.dp, vertical = 10.dp)
       .testTag("drawer_recent_strip")
   ) {
-    Text(
-      text = stringResource(R.string.drawer_recent_section_title).uppercase(),
-      fontFamily = FunctionalSansFontFamily,
-      fontSize = 10.5.sp,
-      fontWeight = FontWeight.SemiBold,
-      letterSpacing = 1.4.sp,
-      color = MistColors.OffWhite.copy(alpha = 0.58f),
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
       modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
-    )
+    ) {
+      Box(
+        modifier = Modifier
+          .size(4.5.dp)
+          .background(MistColors.PureWhite.copy(alpha = 0.72f), CircleShape)
+      )
+      Spacer(modifier = Modifier.width(6.dp))
+      Text(
+        text = stringResource(R.string.drawer_recent_section_title).uppercase(),
+        fontFamily = FunctionalSansFontFamily,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 1.6.sp,
+        color = MistColors.OffWhite.copy(alpha = 0.68f)
+      )
+    }
 
     Row(
       modifier = Modifier.fillMaxWidth(),
@@ -217,7 +286,6 @@ internal fun DrawerRecentStrip(
             modifier = Modifier
               .weight(1f)
               .heightIn(min = 68.dp)
-              .clip(RoundedCornerShape(14.dp))
               .combinedClickable(
                 interactionSource = interactionSource,
                 indication = ripple(bounded = true, color = MistColors.PureWhite),
@@ -246,13 +314,13 @@ internal fun DrawerRecentStrip(
               reducedMotion = reducedMotion,
               lowPowerMode = lowPowerMode
             )
-            Spacer(modifier = Modifier.height(5.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
               text = app.label,
               fontFamily = FunctionalSansFontFamily,
               fontSize = 11.sp,
               fontWeight = FontWeight.Medium,
-              color = MistColors.OffWhite.copy(alpha = 0.88f),
+              color = MistColors.OffWhite.copy(alpha = 0.90f),
               textAlign = TextAlign.Center,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis
@@ -267,8 +335,9 @@ internal fun DrawerRecentStrip(
 }
 
 /**
- * Sculpted Gestalt chapter landmark separating alphabetical sections clearly at 60-120Hz scroll
- * speeds so section headers never blend visually into app names.
+ * Sculptural Liquid-Glass Chapter Medallion separating alphabetical sections cleanly at 120Hz.
+ * Zero `.clip()` saveLayer overhead: draws directly via [Modifier.drawBehind] with pre-cached
+ * static liquid-glass brushes.
  */
 @Composable
 internal fun DrawerSectionLandmark(
@@ -277,90 +346,85 @@ internal fun DrawerSectionLandmark(
   isFavoritesHeader: Boolean,
   useSans: Boolean,
   lowPowerMode: Boolean,
-  isHighlightedProvider: () -> Boolean,
+  rowSectionKey: String,
+  focusedSectionProvider: () -> String?,
   modifier: Modifier = Modifier
 ) {
-  val badgeShape = remember { RoundedCornerShape(9.dp) }
-  val dividerBrush = remember(lowPowerMode) {
-    if (lowPowerMode) null
-    else Brush.horizontalGradient(
-      colors = listOf(Color(0x2EFFFFFF), Color(0x0DFFFFFF), Color.Transparent)
-    )
-  }
-
   Row(
     verticalAlignment = Alignment.CenterVertically,
     modifier = modifier
       .fillMaxWidth()
       .padding(start = 2.dp, end = 4.dp)
       .drawBehind {
-        if (isHighlightedProvider()) {
+        if (focusedSectionProvider() == rowSectionKey) {
           drawCircle(
-            color = MistColors.PureWhite.copy(alpha = 0.94f),
+            color = MistColors.PureWhite.copy(alpha = 0.95f),
             radius = 3.dp.toPx(),
             center = Offset(x = -8.dp.toPx(), y = size.height / 2f)
           )
         }
       }
   ) {
+    val badgeModifier = Modifier.drawBehind {
+      val highlighted = focusedSectionProvider() == rowSectionKey
+      val cr = CornerRadius(10.dp.toPx(), 10.dp.toPx())
+      if (lowPowerMode) {
+        drawRoundRect(
+          color = if (highlighted) Color(0x36FFFFFF) else Color(0x1CFFFFFF),
+          cornerRadius = cr
+        )
+        drawRoundRect(
+          color = if (highlighted) Color(0x70FFFFFF) else Color(0x30FFFFFF),
+          cornerRadius = cr,
+          style = Stroke(width = 0.8.dp.toPx())
+        )
+      } else {
+        drawRoundRect(
+          brush = if (highlighted) LENS_FILL_FOCUSED_BRUSH else LENS_FILL_IDLE_BRUSH,
+          cornerRadius = cr
+        )
+        drawRoundRect(
+          brush = LENS_TOP_MENISCUS_BRUSH,
+          size = Size(size.width, size.height * 0.45f),
+          cornerRadius = cr
+        )
+        drawRoundRect(
+          brush = if (highlighted) LENS_RIM_FOCUSED_BRUSH else LIQUID_GLASS_RIM_BRUSH,
+          cornerRadius = cr,
+          style = Stroke(width = 0.9.dp.toPx())
+        )
+      }
+    }
+
     if (isFavoritesHeader) {
       Box(
-        modifier = Modifier
-          .height(26.dp)
-          .clip(badgeShape)
-          .drawBehind {
-            val highlighted = isHighlightedProvider()
-            val cr = CornerRadius(9.dp.toPx(), 9.dp.toPx())
-            drawRoundRect(
-              color = if (highlighted) Color(0x34FFFFFF) else Color(0x18FFFFFF),
-              cornerRadius = cr
-            )
-            drawRoundRect(
-              color = if (highlighted) Color(0x66FFFFFF) else Color(0x2AFFFFFF),
-              cornerRadius = cr,
-              style = Stroke(width = 0.8.dp.toPx())
-            )
-          }
-          .padding(horizontal = 10.dp),
+        modifier = badgeModifier
+          .height(27.dp)
+          .padding(horizontal = 11.dp),
         contentAlignment = Alignment.Center
       ) {
         Text(
           text = "★  $title",
           fontFamily = FunctionalSansFontFamily,
-          fontSize = 12.5.sp,
+          fontSize = 12.sp,
           fontWeight = FontWeight.SemiBold,
-          letterSpacing = 0.6.sp,
-          color = MistColors.PureWhite.copy(alpha = 0.95f),
+          letterSpacing = 0.7.sp,
+          color = MistColors.PureWhite.copy(alpha = 0.96f),
           maxLines = 1,
           overflow = TextOverflow.Ellipsis
         )
       }
     } else {
       Box(
-        modifier = Modifier
-          .size(28.dp)
-          .clip(badgeShape)
-          .drawBehind {
-            val highlighted = isHighlightedProvider()
-            val cr = CornerRadius(9.dp.toPx(), 9.dp.toPx())
-            drawRoundRect(
-              color = if (highlighted) Color(0x36FFFFFF) else Color(0x18FFFFFF),
-              cornerRadius = cr
-            )
-            drawRoundRect(
-              color = if (highlighted) Color(0x6EFFFFFF) else Color(0x2BFFFFFF),
-              cornerRadius = cr,
-              style = Stroke(width = 0.85.dp.toPx())
-            )
-          },
+        modifier = badgeModifier.size(29.dp),
         contentAlignment = Alignment.Center
       ) {
         Text(
           text = title,
           fontFamily = if (useSans) FunctionalSansFontFamily else EditorialDisplayFontFamily,
-          fontSize = if (useSans) 14.5.sp else 17.sp,
+          fontSize = if (useSans) 14.5.sp else 17.5.sp,
           fontWeight = FontWeight.SemiBold,
-          color = MistColors.PureWhite.copy(alpha = 0.96f),
+          color = MistColors.PureWhite.copy(alpha = 0.98f),
           maxLines = 1
         )
       }
@@ -371,12 +435,12 @@ internal fun DrawerSectionLandmark(
     Box(
       modifier = Modifier
         .weight(1f)
-        .height(1.dp)
+        .height(0.85.dp)
         .then(
-          if (dividerBrush != null) {
-            Modifier.background(dividerBrush)
-          } else {
+          if (lowPowerMode) {
             Modifier.background(Color(0x20FFFFFF))
+          } else {
+            Modifier.background(LIGHT_THREAD_BRUSH)
           }
         )
     )
@@ -388,7 +452,7 @@ internal fun DrawerSectionLandmark(
         fontFamily = FunctionalSansFontFamily,
         fontSize = 11.sp,
         fontWeight = FontWeight.Medium,
-        color = MistColors.OffWhite.copy(alpha = 0.42f),
+        color = MistColors.OffWhite.copy(alpha = 0.40f),
         maxLines = 1
       )
     }
@@ -396,8 +460,8 @@ internal fun DrawerSectionLandmark(
 }
 
 /**
- * Floating spatial orientation anchor displaying the active alphabetical chapter while scrolling
- * so the user's working memory never loses track of their position in long app lists.
+ * Floating crystal spatial orientation lens displaying the active alphabetical chapter while
+ * scrolling so working memory never loses track of position in long app lists.
  */
 @Composable
 internal fun DrawerStickySectionPill(
@@ -407,27 +471,33 @@ internal fun DrawerStickySectionPill(
   lowPowerMode: Boolean,
   modifier: Modifier = Modifier
 ) {
-  val pillShape = remember { RoundedCornerShape(11.dp) }
   val displayKey = sectionKey?.takeIf { it.isNotBlank() } ?: return
   val cd = stringResource(R.string.cd_sticky_section_indicator, displayKey)
+  val pillShape = STICKY_LENS_SHAPE
 
   AnimatedVisibility(
     visible = visible,
-    enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(130)),
-    exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(180)),
+    enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(130)) + scaleIn(tween(150), initialScale = 0.90f),
+    exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(170)) + scaleOut(tween(150), targetScale = 0.92f),
     modifier = modifier
   ) {
+    val bgMod = if (lowPowerMode) {
+      Modifier
+        .clip(pillShape)
+        .background(Color(0xDC13151B))
+        .border(width = 0.85.dp, color = Color(0x46FFFFFF), shape = pillShape)
+    } else {
+      Modifier
+        .clip(pillShape)
+        .background(STICKY_LENS_FILL_BRUSH)
+        .border(width = 0.95.dp, brush = LIQUID_GLASS_RIM_BRUSH, shape = pillShape)
+    }
+
     Box(
       modifier = Modifier
-        .height(30.dp)
-        .widthIn(min = 32.dp)
-        .clip(pillShape)
-        .background(if (lowPowerMode) Color(0xDC131418) else Color(0xCC181920))
-        .border(
-          width = 0.9.dp,
-          color = Color(0x42FFFFFF),
-          shape = pillShape
-        )
+        .height(31.dp)
+        .widthIn(min = 33.dp)
+        .then(bgMod)
         .padding(horizontal = 10.dp)
         .semantics { contentDescription = cd }
         .testTag("drawer_sticky_section_pill"),
@@ -436,9 +506,9 @@ internal fun DrawerStickySectionPill(
       Text(
         text = displayKey,
         fontFamily = FunctionalSansFontFamily,
-        fontSize = 13.sp,
+        fontSize = 13.5.sp,
         fontWeight = FontWeight.SemiBold,
-        color = MistColors.PureWhite.copy(alpha = 0.96f),
+        color = MistColors.PureWhite.copy(alpha = 0.98f),
         maxLines = 1
       )
     }
@@ -500,3 +570,31 @@ internal fun buildSearchHighlightedLabel(label: String, query: String): Annotate
     }
   }
 }
+
+private val CAPSULE_SHAPE = RoundedCornerShape(24.dp)
+private val RECENT_TRAY_SHAPE = RoundedCornerShape(24.dp)
+private val STICKY_LENS_SHAPE = RoundedCornerShape(12.dp)
+
+private val LENS_FILL_IDLE_BRUSH = Brush.verticalGradient(
+  colors = listOf(Color(0x30FFFFFF), Color(0x14171A24))
+)
+
+private val LENS_FILL_FOCUSED_BRUSH = Brush.verticalGradient(
+  colors = listOf(Color(0x52FFFFFF), Color(0x2AFFFFFF))
+)
+
+private val LENS_TOP_MENISCUS_BRUSH = Brush.verticalGradient(
+  colors = listOf(Color(0x36FFFFFF), Color.Transparent)
+)
+
+private val LENS_RIM_FOCUSED_BRUSH = Brush.linearGradient(
+  colors = listOf(Color(0xCCFFFFFF), Color(0x52FFFFFF), Color(0x88FFFFFF))
+)
+
+private val LIGHT_THREAD_BRUSH = Brush.horizontalGradient(
+  colors = listOf(Color(0x3CFFFFFF), Color(0x12FFFFFF), Color.Transparent)
+)
+
+private val STICKY_LENS_FILL_BRUSH = Brush.verticalGradient(
+  colors = listOf(Color(0xD8252936), Color(0xC813151D))
+)

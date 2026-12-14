@@ -63,9 +63,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -116,11 +118,15 @@ fun LauncherRoot(
   val mistHaptics = rememberMistHaptics(enabled = prefs.hapticFeedback, profile = prefs.hapticProfile)
   var activeHomeScrubSide by remember { mutableStateOf<AlphabetRailSide?>(null) }
   val homeScrubPullRatio = remember { mutableFloatStateOf(0f) }
+  val drawerPullFraction = remember { mutableFloatStateOf(0f) }
+  val density = LocalDensity.current
+  val drawerSlideTravelPx = with(density) { 112.dp.toPx() }
 
   LaunchedEffect(uiState.isDrawerOpen, uiState.activeOverlay) {
     if (!uiState.isDrawerOpen || uiState.activeOverlay != LauncherOverlay.NONE) {
       activeHomeScrubSide = null
       homeScrubPullRatio.floatValue = 0f
+      drawerPullFraction.floatValue = 0f
     }
   }
 
@@ -165,19 +171,28 @@ fun LauncherRoot(
       snap()
     } else {
       spring(
-        dampingRatio = 0.92f,
-        stiffness = 480f,
-        visibilityThreshold = 0.002f
+        dampingRatio = 0.84f,
+        stiffness = 310f,
+        visibilityThreshold = 0.001f
       )
     },
     label = "drawer_progress"
   )
 
   val showDrawerLayer by remember {
-    derivedStateOf { drawerProgressState.value > 0.005f }
+    derivedStateOf { drawerProgressState.value > 0.003f }
   }
   val showHomeLayer by remember {
-    derivedStateOf { drawerProgressState.value < 0.995f || activeHomeScrubSide != null }
+    derivedStateOf {
+      drawerProgressState.value < 0.997f ||
+        activeHomeScrubSide != null ||
+        drawerPullFraction.floatValue > 0.01f
+    }
+  }
+  val effectiveDrawerProgressProvider: () -> Float = remember(drawerProgressState, drawerPullFraction) {
+    {
+      (drawerProgressState.value * (1f - drawerPullFraction.floatValue * 0.62f)).coerceIn(0f, 1f)
+    }
   }
 
   CompositionLocalProvider(LocalMistHaptics provides mistHaptics) {
@@ -186,21 +201,35 @@ fun LauncherRoot(
       .fillMaxSize()
       .background(MistColors.NearBlack)
   ) {
-    // 1. Base sharp wallpaper layer
+    // 1. Base sharp wallpaper layer with subtle optical glass-lens depth zoom (pure GPU matrix)
+    val wallpaperDepthModifier = if (prefs.effectiveReducedMotion || prefs.effectiveLowEffects) {
+      Modifier.fillMaxSize()
+    } else {
+      Modifier
+        .fillMaxSize()
+        .graphicsLayer {
+          val ep = effectiveDrawerProgressProvider()
+          if (ep > 0.001f) {
+            val s = 1f + (0.045f * ep)
+            scaleX = s
+            scaleY = s
+          }
+        }
+    }
     val homeBmp = uiState.wallpaper.homeBitmap
     if (homeBmp != null) {
       Image(
         bitmap = homeBmp,
         contentDescription = stringResource(R.string.cd_home_wallpaper),
         contentScale = ContentScale.Crop,
-        modifier = Modifier.fillMaxSize()
+        modifier = wallpaperDepthModifier
       )
     } else {
       Image(
         painter = painterResource(id = R.drawable.img_default_forest_wallpaper),
         contentDescription = stringResource(R.string.cd_home_wallpaper),
         contentScale = ContentScale.Crop,
-        modifier = Modifier.fillMaxSize()
+        modifier = wallpaperDepthModifier
       )
     }
 
@@ -220,31 +249,55 @@ fun LauncherRoot(
       )
     }
 
-    // 2. Pre-blurred frosted-glass wallpaper layer for the App Drawer (skips duplicate image pass in Low Power mode)
+    // 2. Pre-blurred luminous liquid-glass backdrop for the App Drawer (skips duplicate image pass in Low Power mode)
     if (showDrawerLayer) {
       val drawerBmp = uiState.wallpaper.drawerBlurredBitmap ?: homeBmp
       Box(
         modifier = Modifier
           .fillMaxSize()
-          .graphicsLayer { alpha = drawerProgressState.value }
+          .graphicsLayer { alpha = effectiveDrawerProgressProvider() }
       ) {
         if (!prefs.effectiveLowEffects && drawerBmp != null) {
           Image(
             bitmap = drawerBmp,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+              .fillMaxSize()
+              .graphicsLayer {
+                if (!prefs.effectiveReducedMotion) {
+                  val ep = effectiveDrawerProgressProvider()
+                  val s = 1.03f + (0.025f * ep)
+                  scaleX = s
+                  scaleY = s
+                }
+              }
           )
         }
         Box(
           modifier = Modifier
             .fillMaxSize()
-            .background(if (prefs.effectiveLowEffects) Color(0xBD0D0E11) else Color(0x76141519))
+            .then(
+              if (prefs.effectiveLowEffects) {
+                Modifier.background(Color(0xBD0D0E11))
+              } else {
+                Modifier.background(DRAWER_CRYSTAL_VEIL_BRUSH)
+              }
+            )
         )
+        // Subtle luminous top-crown atmospheric frost sheen unique to Gliss liquid glass
+        if (!prefs.effectiveLowEffects) {
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(220.dp)
+              .background(DRAWER_TOP_AURORA_BRUSH)
+          )
+        }
       }
     }
 
-    // 3. App Drawer layer (translationY + alpha only; avoids expensive whole-screen scale texture resizing)
+    // 3. App Drawer layer (silky GPU-only liquid glide with density-aware travel & subtle depth bloom)
     if (showDrawerLayer && uiState.activeOverlay == LauncherOverlay.NONE) {
       AppDrawerScreen(
         uiState = uiState,
@@ -254,6 +307,9 @@ fun LauncherRoot(
         hideRightAlphabetRail = activeHomeScrubSide != null,
         hideLeftAlphabetRail = activeHomeScrubSide == AlphabetRailSide.LEFT,
         homeScrubPullProvider = { homeScrubPullRatio.floatValue },
+        onPullDismissFractionChanged = { frac ->
+          drawerPullFraction.floatValue = frac
+        },
         onJumpTargetHandled = { viewModel.updateDrawerJumpTarget(null) },
         onLaunchApp = { viewModel.launchApp(it, context) },
         onLongPressApp = { viewModel.openContextMenu(it) },
@@ -262,19 +318,25 @@ fun LauncherRoot(
         onCloseDrawer = { viewModel.closeDrawer() },
         modifier = Modifier.graphicsLayer {
           val p = drawerProgressState.value
-          alpha = p
-          translationY = (1f - p) * 56f
+          alpha = (p * 1.38f).coerceIn(0f, 1f)
+          translationY = (1f - p) * drawerSlideTravelPx
+          if (!prefs.effectiveReducedMotion) {
+            val s = 0.968f + (0.032f * p)
+            scaleX = s
+            scaleY = s
+            transformOrigin = DRAWER_SLIDE_ORIGIN
+          }
         }
       )
     }
 
-    // 4. Home Screen layer (stays alive during active Home Alphabet Rail drag so touch scrub never drops)
+    // 4. Home Screen layer (stays alive during active Home Alphabet Rail drag & pull-dismiss reveal)
     if (showHomeLayer && uiState.activeOverlay == LauncherOverlay.NONE) {
       HomeScreen(
         uiState = uiState,
         clockSnapshot = clockSnapshot,
         iconCache = iconCache,
-        drawerProgressProvider = { drawerProgressState.value },
+        drawerProgressProvider = effectiveDrawerProgressProvider,
         activeHomeScrubSide = activeHomeScrubSide,
         onScrubToDrawerSection = { key, side ->
           activeHomeScrubSide = side
@@ -519,6 +581,24 @@ private val BOTTOM_ATMOSPHERIC_SCRIM = Brush.verticalGradient(
     0.0f to Color.Transparent,
     0.55f to Color.Transparent,
     1.0f to Color(0x780B0B0D)
+  )
+)
+
+private val DRAWER_SLIDE_ORIGIN = TransformOrigin(0.5f, 0.25f)
+
+private val DRAWER_CRYSTAL_VEIL_BRUSH = Brush.verticalGradient(
+  colorStops = arrayOf(
+    0.0f to Color(0x46151822),
+    0.45f to Color(0x5E11131B),
+    1.0f to Color(0x780B0C11)
+  )
+)
+
+private val DRAWER_TOP_AURORA_BRUSH = Brush.verticalGradient(
+  colorStops = arrayOf(
+    0.0f to Color(0x28E8F0FF),
+    0.35f to Color(0x0EE0EAFF),
+    1.0f to Color.Transparent
   )
 )
 

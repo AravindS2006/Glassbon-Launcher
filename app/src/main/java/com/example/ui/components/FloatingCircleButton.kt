@@ -20,7 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -73,17 +73,28 @@ fun FloatingCircleButton(
       .border(0.75.dp, MistColors.FrostedPanelBorder, CircleShape)
   } else {
     Modifier
-      .drawBehind {
-        drawCircle(
-          brush = Brush.radialGradient(
-            colors = listOf(Color(0x52000000), Color.Transparent),
-            radius = size.minDimension * 0.68f
-          )
+      .drawWithCache {
+        val shadowBrush = Brush.radialGradient(
+          colors = listOf(Color(0x58000000), Color.Transparent),
+          radius = (size.minDimension * 0.68f).coerceAtLeast(1f)
         )
+        onDrawBehind {
+          drawCircle(brush = shadowBrush)
+        }
       }
       .clip(CircleShape)
       .background(FLOATING_BTN_FILL_BRUSH)
-      .border(0.85.dp, FLOATING_BTN_BORDER_BRUSH, CircleShape)
+      .drawWithCache {
+        val innerSheen = Brush.verticalGradient(
+          colors = listOf(Color(0x32FFFFFF), Color.Transparent),
+          startY = 0f,
+          endY = (size.height * 0.48f).coerceAtLeast(1f)
+        )
+        onDrawBehind {
+          drawCircle(brush = innerSheen)
+        }
+      }
+      .border(0.95.dp, FLOATING_BTN_BORDER_BRUSH, CircleShape)
   }
 
   Box(

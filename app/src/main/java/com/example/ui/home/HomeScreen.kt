@@ -150,8 +150,13 @@ fun HomeScreen(
         )
         .graphicsLayer {
           val p = drawerProgressProvider()
-          alpha = (1f - p * 1.25f).coerceIn(0f, 1f)
-          translationY = -p * 40f
+          alpha = (1f - p * 1.32f).coerceIn(0f, 1f)
+          translationY = -p * 28.dp.toPx()
+          if (!prefs.effectiveReducedMotion && p > 0.001f) {
+            val s = 1f - (0.042f * p)
+            scaleX = s
+            scaleY = s
+          }
         }
     ) {
       Spacer(modifier = Modifier.height(20.dp))
