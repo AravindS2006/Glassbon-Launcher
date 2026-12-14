@@ -23,6 +23,7 @@ import com.example.data.preferences.IconStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -32,6 +33,8 @@ class AppIconCache(private val context: Context) {
   private val maxEntries = 220
   private val lowPowerEntries = 48
   private val cache = object : LruCache<String, ImageBitmap>(maxEntries) {}
+  /** Cached pre-attentive chromatic glass tint per componentKey (0 = explicitly achromatic). */
+  private val accentColorCache = ConcurrentHashMap<String, Int>()
   private val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
 
   fun setLowMemoryCap(lowPower: Boolean) {
@@ -48,6 +51,15 @@ class AppIconCache(private val context: Context) {
 
   fun getCached(componentKey: String, style: IconStyle): ImageBitmap? {
     return cache.get("${componentKey}_${style.name}")
+  }
+
+  /**
+   * Returns a refined luminous ARGB brand accent color extracted from the app's original icon,
+   * or null if the icon is genuinely achromatic (black/white/greyscale) or not yet loaded.
+   */
+  fun getAccentColor(componentKey: String): Int? {
+    val cached = accentColorCache[componentKey] ?: return null
+    return cached.takeIf { it != 0 }
   }
 
   suspend fun loadIcon(app: AppInfo, style: IconStyle): ImageBitmap? {
@@ -85,14 +97,17 @@ class AppIconCache(private val context: Context) {
   fun invalidatePackage(packageName: String?) {
     if (packageName == null) {
       cache.evictAll()
+      accentColorCache.clear()
       return
     }
     val keys = cache.snapshot().keys.filter { it.startsWith("$packageName/") }
     keys.forEach { cache.remove(it) }
+    accentColorCache.keys.removeAll { it.startsWith("$packageName/") }
   }
 
   fun clear() {
     cache.evictAll()
+    accentColorCache.clear()
   }
 
   private fun renderIconBitmap(app: AppInfo, style: IconStyle): Bitmap? {
@@ -104,8 +119,8 @@ class AppIconCache(private val context: Context) {
       val rendered = runCatching {
         val drawable = cloneDrawable(rawDrawable)
         when (style) {
-          IconStyle.ORIGINAL -> renderOriginalDrawable(drawable, sizePx)
-          IconStyle.DOT_MONO -> renderGlassMonochromeDrawable(drawable, sizePx)
+          IconStyle.ORIGINAL -> renderOriginalDrawable(drawable, sizePx, app.componentKey)
+          IconStyle.DOT_MONO -> renderGlassMonochromeDrawable(drawable, sizePx, app.componentKey)
         }
       }.getOrNull() ?: continue
 
@@ -119,7 +134,7 @@ class AppIconCache(private val context: Context) {
     if (attempted != null) {
       for (rawDrawable in attempted) {
         val fallback = runCatching {
-          renderOriginalDrawable(cloneDrawable(rawDrawable), sizePx)
+          renderOriginalDrawable(cloneDrawable(rawDrawable), sizePx, app.componentKey)
         }.getOrNull() ?: continue
         if (countVisiblePixels(fallback) >= 8) {
           return fallback
@@ -197,15 +212,43 @@ class AppIconCache(private val context: Context) {
     return visible
   }
 
-  private fun renderOriginalDrawable(drawable: Drawable, sizePx: Int): Bitmap {
+  private fun renderOriginalDrawable(drawable: Drawable, sizePx: Int, componentKey: String): Bitmap {
     val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
     drawable.setBounds(0, 0, sizePx, sizePx)
     drawable.draw(canvas)
+    if (!accentColorCache.containsKey(componentKey)) {
+      val px = IntArray(sizePx * sizePx)
+      bmp.getPixels(px, 0, sizePx, 0, 0, sizePx, sizePx)
+      accentColorCache[componentKey] = extractDominantAccentColor(px) ?: 0
+    }
     return bmp
   }
 
-  private fun renderGlassMonochromeDrawable(drawable: Drawable, sizePx: Int): Bitmap {
+  private fun cacheAccentFromFullDrawable(drawable: Drawable, componentKey: String) {
+    if (accentColorCache.containsKey(componentKey)) return
+    val sampleSize = 24
+    val sampleBmp = Bitmap.createBitmap(sampleSize, sampleSize, Bitmap.Config.ARGB_8888)
+    try {
+      val sampleCanvas = Canvas(sampleBmp)
+      val cloned = cloneDrawable(drawable)
+      cloned.setBounds(0, 0, sampleSize, sampleSize)
+      cloned.draw(sampleCanvas)
+      val px = IntArray(sampleSize * sampleSize)
+      sampleBmp.getPixels(px, 0, sampleSize, 0, 0, sampleSize, sampleSize)
+      accentColorCache[componentKey] = extractDominantAccentColor(px, step = 1) ?: 0
+    } catch (_: Throwable) {
+      // Best-effort chromatic whisper; never block icon rendering.
+    } finally {
+      sampleBmp.recycle()
+    }
+  }
+
+  private fun renderGlassMonochromeDrawable(
+    drawable: Drawable,
+    sizePx: Int,
+    componentKey: String
+  ): Bitmap {
     val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
 
@@ -226,6 +269,8 @@ class AppIconCache(private val context: Context) {
         val visibleMono = if (drawn) countVisiblePixels(monoRaw) else 0
         val maxReasonableMono = (sizePx * sizePx * 0.94f).toInt()
         if (visibleMono in 16..maxReasonableMono) {
+          // Sample full adaptive icon once (24x24) so Android 13+ monochrome icons still retain their pre-attentive brand hue
+          cacheAccentFromFullDrawable(drawable, componentKey)
           val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             colorFilter = PorterDuffColorFilter(0xFFF4F3F1.toInt(), PorterDuff.Mode.SRC_IN)
           }
@@ -303,6 +348,19 @@ class AppIconCache(private val context: Context) {
     if (opaqueCount == 0) {
       raw.recycle()
       return bmp
+    }
+
+    // Extract dominant chromatic hue from the already-sampled foreground pixels; if the foreground glyph
+    // itself is white-on-color (adaptive icon whose color lives in the background layer), fall back to full drawable.
+    if (!accentColorCache.containsKey(componentKey)) {
+      val fgAccent = extractDominantAccentColor(pixels)
+      if (fgAccent != null) {
+        accentColorCache[componentKey] = fgAccent
+      } else if (isAdaptive && sourceLayer !== drawable) {
+        cacheAccentFromFullDrawable(drawable, componentKey)
+      } else {
+        accentColorCache[componentKey] = 0
+      }
     }
 
     val hasTransparentBackdrop = transparentCount > (pixels.size * 0.18f)
@@ -411,5 +469,79 @@ class AppIconCache(private val context: Context) {
 
     raw.recycle()
     return bmp
+  }
+
+  companion object {
+    /**
+     * Extracts a single refined, luminous brand hue from icon pixels using saturation-weighted
+     * hue bucketing (Treisman pre-attentive color pop-out channel).
+     *
+     * Returns null for genuinely achromatic (black/white/greyscale) icons so they stay pure glass.
+     */
+    internal fun extractDominantAccentColor(pixels: IntArray, step: Int = 2): Int? {
+      if (pixels.isEmpty()) return null
+      val stride = step.coerceAtLeast(1)
+      val binCount = 24
+      val binWeight = FloatArray(binCount)
+      val binHueSin = FloatArray(binCount)
+      val binHueCos = FloatArray(binCount)
+      val binSatSum = FloatArray(binCount)
+      val hsv = FloatArray(3)
+      var sampledOpaque = 0
+      var totalChromaticWeight = 0f
+
+      var idx = 0
+      while (idx < pixels.size) {
+        val px = pixels[idx]
+        idx += stride
+        val a = Color.alpha(px)
+        if (a < 120) continue
+        sampledOpaque++
+
+        Color.RGBToHSV(Color.red(px), Color.green(px), Color.blue(px), hsv)
+        val hue = hsv[0]
+        val sat = hsv[1]
+        val value = hsv[2]
+        // Ignore achromatic whites, greys, and near-blacks
+        if (sat < 0.22f || value < 0.16f || (sat < 0.28f && value > 0.94f)) continue
+
+        val weight = sat * sat * (0.4f + 0.6f * value)
+        val bin = ((hue / 15f).toInt()).coerceIn(0, binCount - 1)
+        val rad = Math.toRadians(hue.toDouble())
+        binWeight[bin] += weight
+        binHueSin[bin] += (kotlin.math.sin(rad) * weight).toFloat()
+        binHueCos[bin] += (kotlin.math.cos(rad) * weight).toFloat()
+        binSatSum[bin] += sat * weight
+        totalChromaticWeight += weight
+      }
+
+      if (sampledOpaque == 0 || totalChromaticWeight < (sampledOpaque * 0.012f).coerceAtLeast(0.6f)) {
+        return null
+      }
+
+      var bestBin = 0
+      var bestWeight = 0f
+      for (b in 0 until binCount) {
+        if (binWeight[b] > bestWeight) {
+          bestWeight = binWeight[b]
+          bestBin = b
+        }
+      }
+      if (bestWeight <= 0f) return null
+
+      // Combine best bin with immediate neighbors for smooth circular hue mean
+      val prevBin = (bestBin - 1 + binCount) % binCount
+      val nextBin = (bestBin + 1) % binCount
+      val sumSin = binHueSin[prevBin] + binHueSin[bestBin] + binHueSin[nextBin]
+      val sumCos = binHueCos[prevBin] + binHueCos[bestBin] + binHueCos[nextBin]
+      val combinedWeight = binWeight[prevBin] + binWeight[bestBin] + binWeight[nextBin]
+      val avgSat = ((binSatSum[prevBin] + binSatSum[bestBin] + binSatSum[nextBin]) / combinedWeight)
+        .coerceIn(0.46f, 0.72f)
+
+      var meanHueDeg = Math.toDegrees(kotlin.math.atan2(sumSin.toDouble(), sumCos.toDouble())).toFloat()
+      if (meanHueDeg < 0f) meanHueDeg += 360f
+
+      return Color.HSVToColor(255, floatArrayOf(meanHueDeg, avgSat, 0.92f))
+    }
   }
 }

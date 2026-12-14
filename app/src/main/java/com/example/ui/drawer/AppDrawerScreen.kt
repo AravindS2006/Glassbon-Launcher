@@ -166,10 +166,11 @@ fun AppDrawerScreen(
   val listDragShiftX = remember { Animatable(0f) }
   val baseLeftClearancePx = with(density) { 10.dp.toPx() }
   val extraLeftClearancePx = with(density) { 14.dp.toPx() }
-  val defaultRegularHeaderHeightPx = with(density) { 49.dp.toPx() }
-  val defaultFavHeaderHeightPx = with(density) { 37.dp.toPx() }
+  val defaultRecentStripHeightPx = with(density) { 114.dp.toPx() }
+  val defaultRegularHeaderHeightPx = with(density) { 52.dp.toPx() }
+  val defaultFavHeaderHeightPx = with(density) { 42.dp.toPx() }
   val defaultRowHeightPx = with(density) {
-    maxOf(48.dp, prefs.iconSize.drawerTileDp.dp + 14.dp).toPx()
+    maxOf(52.dp, prefs.iconSize.drawerTileDp.dp + 18.dp).toPx()
   }
   val viewportHeightPxState = remember { mutableIntStateOf(0) }
 
@@ -405,13 +406,18 @@ fun AppDrawerScreen(
     }
     val rowItem = uiState.drawerRows.getOrNull(index)
     return when (rowItem) {
+      is DrawerRowItem.RecentStrip -> {
+        visibleInfo.firstOrNull { it.contentType == "recent_strip" }
+          ?.size?.toFloat()?.coerceAtLeast(1f)
+          ?: defaultRecentStripHeightPx
+      }
       is DrawerRowItem.Header -> {
         if (rowItem.isFavoritesHeader) {
-          visibleInfo.firstOrNull { it.contentType == "header" && it.index == 0 }
+          visibleInfo.firstOrNull { it.contentType == "header" && it.key == "header_favorites" }
             ?.size?.toFloat()?.coerceAtLeast(1f)
             ?: defaultFavHeaderHeightPx
         } else {
-          visibleInfo.firstOrNull { it.contentType == "header" && it.index > 0 }
+          visibleInfo.firstOrNull { it.contentType == "header" && it.key != "header_favorites" }
             ?.size?.toFloat()?.coerceAtLeast(1f)
             ?: defaultRegularHeaderHeightPx
         }
@@ -746,15 +752,15 @@ fun AppDrawerScreen(
               .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp)
           )
         } else {
-          Box(
+          Column(
             modifier = Modifier
               .fillMaxWidth()
-              .padding(top = 6.dp, bottom = 2.dp),
-            contentAlignment = Alignment.Center
+              .padding(top = 4.dp, bottom = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
           ) {
             Box(
               modifier = Modifier
-                .size(width = 88.dp, height = 32.dp)
+                .size(width = 88.dp, height = 26.dp)
                 .clip(CircleShape)
                 .clickable(
                   interactionSource = remember { MutableInteractionSource() },
@@ -775,6 +781,13 @@ fun AppDrawerScreen(
                   .background(Color(0x55FFFFFF))
               )
             }
+
+            DrawerQuickSearchPill(
+              appCount = uiState.visibleApps.size,
+              lowPowerMode = effectiveLowEffects,
+              hapticFeedback = prefs.hapticFeedback,
+              onClick = { onSearchActiveChange(true) }
+            )
           }
         }
       }
@@ -838,14 +851,31 @@ fun AppDrawerScreen(
               )
 
               when (rowItem) {
+                is DrawerRowItem.RecentStrip -> {
+                  DrawerRecentStrip(
+                    apps = rowItem.apps,
+                    iconCache = iconCache,
+                    iconStyle = prefs.iconStyle,
+                    hapticFeedback = prefs.hapticFeedback,
+                    reducedMotion = effectiveReducedMotion,
+                    lowPowerMode = effectiveLowEffects,
+                    isScrollInProgressProvider = { listState.isScrollInProgress },
+                    onLaunchApp = onLaunchApp,
+                    onLongPressApp = onLongPressApp,
+                    modifier = spotlightModifier
+                  )
+                }
                 is DrawerRowItem.Header -> {
-                  DrawerSectionHeader(
+                  DrawerSectionLandmark(
                     title = if (rowItem.isFavoritesHeader) favoritesTitle else rowItem.title,
+                    appCount = rowItem.appCount,
+                    isFavoritesHeader = rowItem.isFavoritesHeader,
                     useSans = useSans || rowItem.isFavoritesHeader,
+                    lowPowerMode = effectiveLowEffects,
                     isHighlightedProvider = { focusedSectionProvider() == rowSectionKey },
                     modifier = spotlightModifier
                       .padding(
-                        top = if (rowItem.isFavoritesHeader) 8.dp else 20.dp,
+                        top = if (rowItem.isFavoritesHeader) 8.dp else 18.dp,
                         bottom = 6.dp
                       )
                       .testTag(
@@ -865,6 +895,8 @@ fun AppDrawerScreen(
                     hapticFeedback = prefs.hapticFeedback,
                     reducedMotion = effectiveReducedMotion,
                     lowPowerMode = effectiveLowEffects,
+                    isHighlightedProvider = { focusedSectionProvider() == rowSectionKey },
+                    isScrollInProgressProvider = { listState.isScrollInProgress },
                     onClick = { onLaunchApp(app) },
                     onLongClick = { onLongPressApp(app) },
                     modifier = spotlightModifier
@@ -873,6 +905,21 @@ fun AppDrawerScreen(
               }
             }
           }
+
+          // Floating sticky section context pill (scoped tightly so scrolling never recomposes AppDrawerScreen)
+          StickySectionPillOverlay(
+            listState = listState,
+            activeKeyProvider = { activeIndexKeyState.value },
+            isScrubbingOrPinnedProvider = { isScrubbingAnyEdge || pinnedJumpKeyState.value != null },
+            reducedMotion = effectiveReducedMotion,
+            lowPowerMode = effectiveLowEffects,
+            modifier = Modifier
+              .align(Alignment.TopEnd)
+              .padding(
+                top = 8.dp,
+                end = if (prefs.showAlphabetIndex) 44.dp else 18.dp
+              )
+          )
 
           // Left-edge single-Box touch sensor driving the SAME single alphabetic drawer list
           if (prefs.showLeftHiddenAlphabet && uiState.sections.isNotEmpty() && !hideLeftAlphabetRail) {
@@ -981,7 +1028,7 @@ private fun findSectionEndIndex(
   drawerRows: List<DrawerRowItem>
 ): Int {
   var end = startIndex + 1
-  while (end < drawerRows.size && drawerRows[end] !is DrawerRowItem.Header) {
+  while (end < drawerRows.size && drawerRows[end] is DrawerRowItem.App) {
     end++
   }
   return end
@@ -1007,36 +1054,28 @@ private fun findNearestSection(
 }
 
 @Composable
-private fun DrawerSectionHeader(
-  title: String,
-  useSans: Boolean = true,
-  isHighlightedProvider: () -> Boolean = { false },
+private fun StickySectionPillOverlay(
+  listState: LazyListState,
+  activeKeyProvider: () -> String?,
+  isScrubbingOrPinnedProvider: () -> Boolean,
+  reducedMotion: Boolean,
+  lowPowerMode: Boolean,
   modifier: Modifier = Modifier
 ) {
-  Row(
-    verticalAlignment = Alignment.CenterVertically,
-    modifier = modifier
-      .padding(start = 4.dp)
-      .drawBehind {
-        if (isHighlightedProvider()) {
-          drawCircle(
-            color = MistColors.PureWhite.copy(alpha = 0.92f),
-            radius = 3.dp.toPx(),
-            center = Offset(x = -9.dp.toPx(), y = size.height / 2f)
-          )
-        }
-      }
-  ) {
-    Text(
-      text = title,
-      fontFamily = if (useSans) FunctionalSansFontFamily else EditorialDisplayFontFamily,
-      fontSize = if (useSans) 16.sp else 19.sp,
-      letterSpacing = 0.7.sp,
-      color = MistColors.PureWhite.copy(alpha = 0.92f),
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis
-    )
+  val visible by remember(listState) {
+    derivedStateOf {
+      !isScrubbingOrPinnedProvider() &&
+        (listState.firstVisibleItemIndex > 0 || listState.isScrollInProgress) &&
+        activeKeyProvider() != null
+    }
   }
+  DrawerStickySectionPill(
+    visible = visible,
+    sectionKey = activeKeyProvider(),
+    reducedMotion = reducedMotion,
+    lowPowerMode = lowPowerMode,
+    modifier = modifier
+  )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1051,6 +1090,9 @@ private fun DrawerAppRow(
   hapticFeedback: Boolean,
   reducedMotion: Boolean,
   lowPowerMode: Boolean,
+  highlightQuery: String = "",
+  isHighlightedProvider: () -> Boolean = { false },
+  isScrollInProgressProvider: () -> Boolean = { false },
   onClick: () -> Unit,
   onLongClick: () -> Unit,
   modifier: Modifier = Modifier
@@ -1058,16 +1100,37 @@ private fun DrawerAppRow(
   val haptics = LocalMistHaptics.current
   val interactionSource = remember(app.componentKey) { MutableInteractionSource() }
   val isPressed by interactionSource.collectIsPressedAsState()
+  val rowShape = remember { RoundedCornerShape(14.dp) }
+  val anchoredLabel = remember(app.label, highlightQuery) {
+    if (highlightQuery.isBlank()) buildOvpAppLabel(app.label)
+    else buildSearchHighlightedLabel(app.label, highlightQuery)
+  }
 
   Row(
     verticalAlignment = Alignment.CenterVertically,
     modifier = modifier
       .fillMaxWidth()
-      .heightIn(min = 48.dp)
+      .heightIn(min = 52.dp)
+      .clip(rowShape)
+      .drawBehind {
+        if (isHighlightedProvider() || isPressed) {
+          drawRoundRect(
+            color = Color(if (isPressed) 0x1AFFFFFF else 0x0DFFFFFF),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(14.dp.toPx(), 14.dp.toPx())
+          )
+        }
+      }
       .combinedClickable(
         interactionSource = interactionSource,
         indication = ripple(bounded = true, color = MistColors.PureWhite),
         onClick = {
+          // Kinetic anti-slip guard: prevent accidentally launching a passing app while a fling is still decelerating
+          if (isScrollInProgressProvider()) {
+            if (hapticFeedback) {
+              haptics.trigger(MistHapticEvent.TAP_LIGHT)
+            }
+            return@combinedClickable
+          }
           if (hapticFeedback) {
             haptics.trigger(MistHapticEvent.CONFIRM)
           }
@@ -1080,7 +1143,7 @@ private fun DrawerAppRow(
           onLongClick()
         }
       )
-      .padding(horizontal = 4.dp, vertical = 7.dp)
+      .padding(horizontal = 6.dp, vertical = 8.dp)
       .testTag("drawer_app_row_${app.packageName}")
   ) {
     MistAppIcon(
@@ -1093,12 +1156,11 @@ private fun DrawerAppRow(
       lowPowerMode = lowPowerMode
     )
 
-    Spacer(modifier = Modifier.width(16.dp))
+    Spacer(modifier = Modifier.width(15.dp))
 
     Text(
-      text = app.label,
+      text = anchoredLabel,
       style = appLabelTextStyle(isItalic = isItalic, useSans = useSans),
-      color = MistColors.OffWhite.copy(alpha = 0.94f),
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
       modifier = Modifier.weight(1f)
@@ -1280,6 +1342,8 @@ private fun SearchResultsList(
           hapticFeedback = prefs.hapticFeedback,
           reducedMotion = prefs.effectiveReducedMotion,
           lowPowerMode = prefs.effectiveLowEffects,
+          highlightQuery = query,
+          isScrollInProgressProvider = { listState.isScrollInProgress },
           onClick = { onLaunchApp(app) },
           onLongClick = { onLongPressApp(app) }
         )

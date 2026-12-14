@@ -63,11 +63,44 @@ fun MistAppIcon(
     if (isGlassMono) null else RoundedCornerShape((tileSize.value * 0.30f).dp)
   }
 
-  // In Ultra-Smooth: single-pass frosted squircle + inner sheen + specular rim.
-  // In Low Power: minimal solid squircle + thin hairline stroke (zero gradient passes).
+  // Re-reads once iconBitmap finishes loading; provides pre-attentive brand hue pop-out without breaking glass cohesion
+  val accentArgb = remember(app.componentKey, iconBitmap) {
+    if (isGlassMono) iconCache.getAccentColor(app.componentKey) else null
+  }
+  val accentColor = remember(accentArgb) { accentArgb?.let { Color(it) } }
+  val chromaticSheenBrush = remember(accentColor, lowPowerMode) {
+    if (accentColor != null && !lowPowerMode) {
+      Brush.verticalGradient(
+        colors = listOf(
+          accentColor.copy(alpha = 0.30f),
+          accentColor.copy(alpha = 0.08f),
+          Color.Transparent
+        )
+      )
+    } else {
+      null
+    }
+  }
+  val chromaticRimBrush = remember(accentColor, lowPowerMode) {
+    if (accentColor != null && !lowPowerMode) {
+      Brush.linearGradient(
+        colors = listOf(
+          accentColor.copy(alpha = 0.56f),
+          MistColors.SpecularRimMid,
+          accentColor.copy(alpha = 0.22f)
+        )
+      )
+    } else {
+      null
+    }
+  }
+
+  // In Ultra-Smooth: single-pass frosted squircle + chromatic inner sheen + specular rim.
+  // In Low Power: minimal solid squircle + thin chromatic-kissed hairline stroke (zero gradient passes).
   val tileModifier = if (isGlassMono) {
     if (lowPowerMode) {
       val flatColor = if (highContrastBackdrop) Color(0xD215161A) else MistColors.IconTileFillBottom
+      val borderColor = accentColor?.copy(alpha = 0.44f) ?: MistColors.FrostedPanelBorder
       Modifier.drawBehind {
         val radius = size.width * 0.30f
         val corner = CornerRadius(radius, radius)
@@ -76,13 +109,16 @@ fun MistAppIcon(
           cornerRadius = corner
         )
         drawRoundRect(
-          color = MistColors.FrostedPanelBorder,
+          color = borderColor,
           cornerRadius = corner,
-          style = Stroke(width = 0.75.dp.toPx())
+          style = Stroke(width = 0.9.dp.toPx())
         )
       }
     } else {
       val fillBrush = if (highContrastBackdrop) TILE_FILL_CONTRAST_BRUSH else TILE_FILL_BRUSH
+      val sheenBrush = chromaticSheenBrush ?: INNER_SHEEN_BRUSH
+      val rimBrush = chromaticRimBrush ?: RIM_HIGHLIGHT_BRUSH
+      val sheenHeightFraction = if (chromaticSheenBrush != null) 0.62f else 0.42f
       Modifier.drawBehind {
         val radius = size.width * 0.30f
         val corner = CornerRadius(radius, radius)
@@ -91,14 +127,14 @@ fun MistAppIcon(
           cornerRadius = corner
         )
         drawRoundRect(
-          brush = INNER_SHEEN_BRUSH,
-          size = Size(size.width, size.height * 0.42f),
+          brush = sheenBrush,
+          size = Size(size.width, size.height * sheenHeightFraction),
           cornerRadius = corner
         )
         drawRoundRect(
-          brush = RIM_HIGHLIGHT_BRUSH,
+          brush = rimBrush,
           cornerRadius = corner,
-          style = Stroke(width = 0.85.dp.toPx())
+          style = Stroke(width = 0.95.dp.toPx())
         )
       }
     }

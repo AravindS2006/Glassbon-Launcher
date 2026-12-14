@@ -66,11 +66,21 @@ sealed interface DrawerRowItem {
   val sectionKey: String
 
   @Immutable
+  data class RecentStrip(
+    override val rowKey: String = "recent_strip",
+    override val sectionKey: String = RECENT_SECTION_KEY,
+    val apps: List<AppInfo>
+  ) : DrawerRowItem {
+    override val contentType: String = "recent_strip"
+  }
+
+  @Immutable
   data class Header(
     override val rowKey: String,
     val title: String,
     override val sectionKey: String,
-    val isFavoritesHeader: Boolean = false
+    val isFavoritesHeader: Boolean = false,
+    val appCount: Int = 0
   ) : DrawerRowItem {
     override val contentType: String = "header"
   }
@@ -83,6 +93,10 @@ sealed interface DrawerRowItem {
   ) : DrawerRowItem {
     override val contentType: String = "app_row"
   }
+
+  companion object {
+    const val RECENT_SECTION_KEY = "RECENT"
+  }
 }
 
 @Immutable
@@ -92,6 +106,7 @@ data class LauncherUiState(
   val visibleApps: List<AppInfo> = emptyList(),
   val sections: List<AppSection> = emptyList(),
   val favoriteApps: List<AppInfo> = emptyList(),
+  val recentApps: List<AppInfo> = emptyList(),
   val drawerRows: List<DrawerRowItem> = emptyList(),
   val sectionIndexMap: Map<String, Int> = emptyMap(),
   val homeShortcutApps: List<AppInfo> = emptyList(),
@@ -123,6 +138,7 @@ private data class DerivedAppsBundle(
   val visibleApps: List<AppInfo>,
   val sections: List<AppSection>,
   val favoriteApps: List<AppInfo>,
+  val recentApps: List<AppInfo>,
   val drawerRows: List<DrawerRowItem>,
   val sectionIndexMap: Map<String, Int>,
   val homeShortcutApps: List<AppInfo>,
@@ -215,24 +231,32 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val hiddenSet = prefs.hiddenKeys
     val visibleApps = allApps.filterNot { it.componentKey in hiddenSet }
     val sections = AppIndexHelper.groupAppsBySection(visibleApps)
-    // Hidden apps must not leak back onto the Home dock or the drawer's Favorites section
+    // Hidden apps must not leak back onto the Home dock, Favorites, or Recent quick-recall strip
     val favoriteApps = prefs.favoriteKeys
       .filterNot { it in hiddenSet }
       .mapNotNull { key -> appByKey[key] }
+    val recentApps = prefs.recentKeys
+      .filterNot { it in hiddenSet }
+      .mapNotNull { key -> appByKey[key] }
+      .take(PreferencesRepository.MAX_RECENT_APPS)
     val homeShortcutApps = favoriteApps.take(prefs.homeShortcutLimit)
     val hiddenApps = hiddenSet.mapNotNull { key -> appByKey[key] }
       .sortedBy { it.label.lowercase() }
 
-    val drawerRows = ArrayList<DrawerRowItem>(visibleApps.size + favoriteApps.size + sections.size + 2)
+    val drawerRows = ArrayList<DrawerRowItem>(visibleApps.size + favoriteApps.size + sections.size + 3)
     val sectionIndexMap = LinkedHashMap<String, Int>(sections.size + 1)
+    if (recentApps.isNotEmpty()) {
+      drawerRows.add(DrawerRowItem.RecentStrip(apps = recentApps))
+    }
     if (favoriteApps.isNotEmpty()) {
-      sectionIndexMap["★"] = 0
+      sectionIndexMap["★"] = drawerRows.size
       drawerRows.add(
         DrawerRowItem.Header(
           rowKey = "header_favorites",
           title = "",
           sectionKey = "★",
-          isFavoritesHeader = true
+          isFavoritesHeader = true,
+          appCount = favoriteApps.size
         )
       )
       for (fav in favoriteApps) {
@@ -245,7 +269,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         DrawerRowItem.Header(
           rowKey = "section_${section.header}",
           title = section.header,
-          sectionKey = section.header
+          sectionKey = section.header,
+          appCount = section.apps.size
         )
       )
       for (app in section.apps) {
@@ -267,6 +292,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
       visibleApps = visibleApps,
       sections = sections,
       favoriteApps = favoriteApps,
+      recentApps = recentApps,
       drawerRows = drawerRows,
       sectionIndexMap = sectionIndexMap,
       homeShortcutApps = homeShortcutApps,
@@ -294,6 +320,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
       visibleApps = derived.visibleApps,
       sections = derived.sections,
       favoriteApps = derived.favoriteApps,
+      recentApps = derived.recentApps,
       drawerRows = derived.drawerRows,
       sectionIndexMap = derived.sectionIndexMap,
       homeShortcutApps = derived.homeShortcutApps,
@@ -915,7 +942,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
   fun launchApp(app: AppInfo, context: Context = appContext) {
     val launched = appRepository.launchApp(app, context)
-    if (!launched) {
+    if (launched) {
+      viewModelScope.launch {
+        preferencesRepository.recordRecentLaunch(app.componentKey)
+      }
+    } else {
       transientState.update {
         it.copy(statusMessage = "${app.label} is unavailable.")
       }

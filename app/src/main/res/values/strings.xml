@@ -23,6 +23,10 @@
     <string name="search_empty_title">No matching apps</string>
     <string name="search_empty_subtitle">Try another name or clear your search.</string>
     <string name="favorites_section_title">Favorites</string>
+    <string name="drawer_recent_section_title">Recent</string>
+    <string name="drawer_app_count">%1$d</string>
+    <string name="cd_drawer_quick_search">Search installed apps</string>
+    <string name="cd_sticky_section_indicator">Current section %1$s</string>
     <string name="quick_actions_title">Quick Actions</string>
     <string name="action_lock_screen">Lock Screen</string>
     <string name="action_lock_settings">Screen Lock Settings</string>

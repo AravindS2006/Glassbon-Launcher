@@ -59,6 +59,7 @@ enum class AlphabetFocusBlur(
 @Immutable
 data class LauncherPreferences(
   val favoriteKeys: List<String> = emptyList(),
+  val recentKeys: List<String> = emptyList(),
   val homeShortcutLimit: Int = 6,
   val hiddenKeys: Set<String> = emptySet(),
   val customWallpaperPath: String? = null,

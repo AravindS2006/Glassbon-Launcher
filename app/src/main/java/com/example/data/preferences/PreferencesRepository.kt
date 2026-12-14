@@ -41,6 +41,7 @@ class PreferencesRepository(private val context: Context) {
 
   private object Keys {
     val FAVORITE_KEYS_ORDERED = stringPreferencesKey("favorite_keys_ordered")
+    val RECENT_KEYS_ORDERED = stringPreferencesKey("recent_keys_ordered")
     val HOME_SHORTCUT_LIMIT = intPreferencesKey("home_shortcut_limit")
     val HIDDEN_KEYS = stringSetPreferencesKey("hidden_keys")
     val CUSTOM_WALLPAPER_PATH = stringPreferencesKey("custom_wallpaper_path")
@@ -82,10 +83,12 @@ class PreferencesRepository(private val context: Context) {
       }
     }
     .map { prefs ->
-    val orderedFavorites = decodeFavorites(prefs[Keys.FAVORITE_KEYS_ORDERED])
+    val orderedFavorites = decodeOrderedKeys(prefs[Keys.FAVORITE_KEYS_ORDERED])
+    val orderedRecents = decodeOrderedKeys(prefs[Keys.RECENT_KEYS_ORDERED]).take(MAX_RECENT_APPS)
 
     LauncherPreferences(
       favoriteKeys = orderedFavorites,
+      recentKeys = orderedRecents,
       homeShortcutLimit = (prefs[Keys.HOME_SHORTCUT_LIMIT] ?: 6).coerceIn(4, 7),
       hiddenKeys = prefs[Keys.HIDDEN_KEYS] ?: emptySet(),
       customWallpaperPath = prefs[Keys.CUSTOM_WALLPAPER_PATH]?.takeIf { it.isNotBlank() },
@@ -134,7 +137,7 @@ class PreferencesRepository(private val context: Context) {
   /** Atomically adds/removes [componentKey] from the ordered favorites inside a single DataStore transaction. */
   suspend fun toggleFavorite(componentKey: String) {
     dataStore.edit { prefs ->
-      val current = decodeFavorites(prefs[Keys.FAVORITE_KEYS_ORDERED]).toMutableList()
+      val current = decodeOrderedKeys(prefs[Keys.FAVORITE_KEYS_ORDERED]).toMutableList()
       if (!current.remove(componentKey)) current.add(componentKey)
       prefs[Keys.FAVORITE_KEYS_ORDERED] = current.distinct().joinToString("|")
       prefs[Keys.FAVORITES_SEEDED] = true
@@ -148,7 +151,7 @@ class PreferencesRepository(private val context: Context) {
    */
   suspend fun moveFavorite(componentKey: String, delta: Int, skipKeys: Set<String> = emptySet()) {
     dataStore.edit { prefs ->
-      val current = decodeFavorites(prefs[Keys.FAVORITE_KEYS_ORDERED]).toMutableList()
+      val current = decodeOrderedKeys(prefs[Keys.FAVORITE_KEYS_ORDERED]).toMutableList()
       val hidden = prefs[Keys.HIDDEN_KEYS] ?: emptySet()
       val shown = current.filterNot { it in hidden || it in skipKeys }
       val shownIndex = shown.indexOf(componentKey)
@@ -172,7 +175,25 @@ class PreferencesRepository(private val context: Context) {
     }
   }
 
-  private fun decodeFavorites(raw: String?): List<String> =
+  /**
+   * Records [componentKey] as the most recently launched app (MRU order, deduplicated, capped at [MAX_RECENT_APPS])
+   * to support ACT-R recency recall at the top of the App Drawer.
+   */
+  suspend fun recordRecentLaunch(componentKey: String) {
+    if (componentKey.isBlank()) return
+    dataStore.edit { prefs ->
+      val updated = ArrayList<String>(MAX_RECENT_APPS)
+      updated.add(componentKey)
+      for (key in decodeOrderedKeys(prefs[Keys.RECENT_KEYS_ORDERED])) {
+        if (key != componentKey && updated.size < MAX_RECENT_APPS) {
+          updated.add(key)
+        }
+      }
+      prefs[Keys.RECENT_KEYS_ORDERED] = updated.joinToString("|")
+    }
+  }
+
+  private fun decodeOrderedKeys(raw: String?): List<String> =
     raw?.split("|")?.filter { it.isNotBlank() } ?: emptyList()
 
   suspend fun setHiddenKeys(hiddenKeys: Set<String>) {
@@ -313,5 +334,9 @@ class PreferencesRepository(private val context: Context) {
   private inline fun <reified T : Enum<T>> parseEnum(raw: String?, fallback: T): T {
     if (raw.isNullOrBlank()) return fallback
     return enumValues<T>().firstOrNull { it.name == raw } ?: fallback
+  }
+
+  companion object {
+    const val MAX_RECENT_APPS = 4
   }
 }
