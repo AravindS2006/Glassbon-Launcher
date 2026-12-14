@@ -193,13 +193,11 @@ fun HomeScreen(
 
             val rowModifier = if (prefs.showHomeLabels) {
               Modifier
-                .clip(RoundedCornerShape(16.dp))
-                .background(if (uiState.wallpaper.isMiddleBright) Color(0x52141518) else Color(0x26141518))
-                .border(0.65.dp, Color(0x28FFFFFF), RoundedCornerShape(16.dp))
-                .padding(start = 6.dp, end = 14.dp, top = 5.dp, bottom = 5.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .padding(start = 2.dp, end = 10.dp, top = 2.dp, bottom = 2.dp)
             } else {
               Modifier
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(22.dp))
                 .padding(horizontal = 2.dp, vertical = 2.dp)
             }
 
@@ -211,7 +209,7 @@ fun HomeScreen(
                 .then(rowModifier)
                 .combinedClickable(
                   interactionSource = interactionSource,
-                  indication = ripple(bounded = true, color = MistColors.PureWhite),
+                  indication = ripple(bounded = true, color = MistColors.PureWhite.copy(alpha = 0.25f)),
                   onClick = {
                     haptics.trigger(MistHapticEvent.CONFIRM)
                     onLaunchApp(app)
@@ -241,8 +239,14 @@ fun HomeScreen(
                   style = appLabelTextStyle(
                     isItalic = prefs.typographyStyle == TypographyStyle.SERIF_ITALIC,
                     useSans = useSans
+                  ).copy(
+                    shadow = androidx.compose.ui.graphics.Shadow(
+                      color = Color(if (uiState.wallpaper.isMiddleBright) 0xB8000000.toInt() else 0x72000000),
+                      offset = androidx.compose.ui.geometry.Offset(0f, 1.5f),
+                      blurRadius = if (uiState.wallpaper.isMiddleBright) 8f else 5f
+                    )
                   ),
-                  color = MistColors.OffWhite.copy(alpha = 0.94f),
+                  color = MistColors.OffWhite.copy(alpha = 0.96f),
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                   modifier = Modifier.widthIn(max = 190.dp)

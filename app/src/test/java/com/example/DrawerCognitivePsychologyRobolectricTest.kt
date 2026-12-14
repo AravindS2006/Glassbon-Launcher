@@ -18,6 +18,8 @@ import com.example.core.graphics.AppIconCache
 import com.example.data.preferences.PreferencesRepository
 import com.example.ui.DrawerRowItem
 import com.example.ui.LauncherViewModel
+import com.example.ui.drawer.DrawerFocusAlphaKey
+import com.example.ui.drawer.DrawerFocusBlurRadiusKey
 import com.example.ui.drawer.buildOvpAppLabel
 import com.example.ui.drawer.buildSearchHighlightedLabel
 import kotlinx.coroutines.flow.first
@@ -160,13 +162,18 @@ class DrawerCognitivePsychologyRobolectricTest {
       val firstSectionIndex = state.sectionIndexMap.values.minOrNull() ?: 0
       assertTrue("Expected sectionIndexMap entries to account for RecentStrip offset", firstSectionIndex >= 1)
 
-      // Open drawer and verify Recent strip + Quick Search pill are displayed
-      scenario.onActivity { viewModel.openDrawer(withSearch = false) }
+      // Open drawer by jumping to top section "A" so alphabet focus blur is active
+      scenario.onActivity { viewModel.openDrawer(withSearch = false, jumpToSection = "A") }
       composeTestRule.waitUntil(timeoutMillis = 10_000L) {
         composeTestRule.onAllNodesWithTag("drawer_recent_strip", useUnmergedTree = true)
           .fetchSemanticsNodes().isNotEmpty()
       }
-      composeTestRule.onNodeWithTag("drawer_recent_strip", useUnmergedTree = true).assertIsDisplayed()
+      composeTestRule.waitForIdle()
+      val recentNode = composeTestRule.onNodeWithTag("drawer_recent_strip", useUnmergedTree = true)
+        .assertIsDisplayed()
+        .fetchSemanticsNode()
+      assertEquals(0f, recentNode.config[DrawerFocusBlurRadiusKey], 0.001f)
+      assertEquals(1f, recentNode.config[DrawerFocusAlphaKey], 0.001f)
       composeTestRule.onNodeWithTag("drawer_recent_app_com.psych.spotify", useUnmergedTree = true).assertIsDisplayed()
       composeTestRule.onNodeWithTag("drawer_recent_app_com.psych.weather", useUnmergedTree = true).assertIsDisplayed()
 

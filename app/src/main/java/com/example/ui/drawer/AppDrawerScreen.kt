@@ -95,6 +95,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -856,19 +857,9 @@ fun AppDrawerScreen(
               key = { it.rowKey },
               contentType = { it.contentType }
             ) { rowItem ->
-              val rowSectionKey = rowItem.sectionKey
-              val spotlightModifier = Modifier.drawerFocusSpotlight(
-                rowSectionKey = rowSectionKey,
-                focusedSectionProvider = focusedSectionProvider,
-                focusBlendProvider = focusBlendProvider,
-                isMovingProvider = isSpotlightMotionProvider,
-                blurPreset = prefs.alphabetFocusBlur,
-                lowEffectsMode = effectiveLowEffects,
-                cachedBlurEffect = cachedBlurEffect
-              )
-
               when (rowItem) {
                 is DrawerRowItem.RecentStrip -> {
+                  // Recent apps stay permanently crisp and full-brightness for instant muscle-memory access
                   DrawerRecentStrip(
                     apps = rowItem.apps,
                     iconCache = iconCache,
@@ -879,10 +870,23 @@ fun AppDrawerScreen(
                     isScrollInProgressProvider = isScrollInProgressProvider,
                     onLaunchApp = onLaunchApp,
                     onLongPressApp = onLongPressApp,
-                    modifier = spotlightModifier
+                    modifier = Modifier.semantics {
+                      drawerFocusBlurRadiusDp = 0f
+                      drawerFocusAlpha = 1f
+                    }
                   )
                 }
                 is DrawerRowItem.Header -> {
+                  val rowSectionKey = rowItem.sectionKey
+                  val spotlightModifier = Modifier.drawerFocusSpotlight(
+                    rowSectionKey = rowSectionKey,
+                    focusedSectionProvider = focusedSectionProvider,
+                    focusBlendProvider = focusBlendProvider,
+                    isMovingProvider = isSpotlightMotionProvider,
+                    blurPreset = prefs.alphabetFocusBlur,
+                    lowEffectsMode = effectiveLowEffects,
+                    cachedBlurEffect = cachedBlurEffect
+                  )
                   DrawerSectionLandmark(
                     title = if (rowItem.isFavoritesHeader) favoritesTitle else rowItem.title,
                     appCount = rowItem.appCount,
@@ -903,6 +907,16 @@ fun AppDrawerScreen(
                 }
                 is DrawerRowItem.App -> {
                   val app = rowItem.app
+                  val rowSectionKey = rowItem.sectionKey
+                  val spotlightModifier = Modifier.drawerFocusSpotlight(
+                    rowSectionKey = rowSectionKey,
+                    focusedSectionProvider = focusedSectionProvider,
+                    focusBlendProvider = focusBlendProvider,
+                    isMovingProvider = isSpotlightMotionProvider,
+                    blurPreset = prefs.alphabetFocusBlur,
+                    lowEffectsMode = effectiveLowEffects,
+                    cachedBlurEffect = cachedBlurEffect
+                  )
                   DrawerAppRow(
                     app = app,
                     iconCache = iconCache,
@@ -1132,31 +1146,27 @@ private fun DrawerAppRow(
       .heightIn(min = 52.dp)
       .drawBehind {
         val isHighlighted = rowSectionKey != null && focusedSectionProvider?.invoke() == rowSectionKey
-        if (isHighlighted || isPressed) {
-          val cr = androidx.compose.ui.geometry.CornerRadius(14.dp.toPx(), 14.dp.toPx())
-          if (lowPowerMode) {
-            drawRoundRect(
-              color = Color(if (isPressed) 0x1EFFFFFF else 0x0FFFFFFF),
-              cornerRadius = cr
-            )
-          } else {
-            drawRoundRect(
-              brush = if (isPressed) ROW_PRESSED_GLASS_BRUSH else ROW_SPOTLIGHT_GLASS_BRUSH,
-              cornerRadius = cr
-            )
-            if (isHighlighted) {
-              drawRoundRect(
-                color = Color(0x28FFFFFF),
-                cornerRadius = cr,
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.75.dp.toPx())
-              )
-            }
-          }
+        if (isHighlighted && !lowPowerMode) {
+          // Delicate floating vertical light-sliver tucked gently to the left (no enclosing box around the row)
+          val sliverW = 2.dp.toPx()
+          val sliverH = 16.dp.toPx()
+          drawRoundRect(
+            brush = ROW_FOCUS_SLIVER_BRUSH,
+            topLeft = Offset(x = -6.dp.toPx(), y = (size.height - sliverH) / 2f),
+            size = androidx.compose.ui.geometry.Size(sliverW, sliverH),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(sliverW, sliverW)
+          )
+        }
+        if (isPressed) {
+          drawRoundRect(
+            color = Color(0x14FFFFFF),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx(), 16.dp.toPx())
+          )
         }
       }
       .combinedClickable(
         interactionSource = interactionSource,
-        indication = ripple(bounded = true, color = MistColors.PureWhite),
+        indication = null,
         onClick = {
           // Kinetic anti-slip guard: prevent accidentally launching a passing app while a fling is still decelerating
           if (isScrollInProgressProvider()) {
@@ -1393,10 +1403,6 @@ private val DRAWER_HANDLE_PEARL_BRUSH = Brush.horizontalGradient(
   colors = listOf(Color(0x3DFFFFFF), Color(0xA8FFFFFF), Color(0x3DFFFFFF))
 )
 
-private val ROW_SPOTLIGHT_GLASS_BRUSH = Brush.horizontalGradient(
-  colors = listOf(Color(0x1EFFFFFF), Color(0x0EFFFFFF), Color(0x05FFFFFF))
-)
-
-private val ROW_PRESSED_GLASS_BRUSH = Brush.horizontalGradient(
-  colors = listOf(Color(0x2EFFFFFF), Color(0x1AFFFFFF), Color(0x0DFFFFFF))
+private val ROW_FOCUS_SLIVER_BRUSH = Brush.verticalGradient(
+  colors = listOf(Color(0x18FFFFFF), Color(0x96FFFFFF), Color(0x18FFFFFF))
 )

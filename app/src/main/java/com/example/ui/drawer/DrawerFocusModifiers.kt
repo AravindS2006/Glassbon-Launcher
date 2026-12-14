@@ -79,7 +79,8 @@ fun Modifier.drawerFocusSpotlight(
 ): Modifier = this
   .graphicsLayer {
     val focusedSection = focusedSectionProvider()
-    val hasFocus = focusedSection != null && blurPreset != AlphabetFocusBlur.OFF
+    val isRecentSection = rowSectionKey == "__RECENT__"
+    val hasFocus = !isRecentSection && focusedSection != null && blurPreset != AlphabetFocusBlur.OFF
     val isFocused = hasFocus && rowSectionKey == focusedSection
     val isNonFocused = hasFocus && rowSectionKey != focusedSection
 
@@ -120,8 +121,10 @@ fun Modifier.drawerFocusSpotlight(
   }
   .semantics {
     val focusedSection = focusedSectionProvider()
+    val isRecentSection = rowSectionKey == "__RECENT__"
     val isNonFocused =
-      focusedSection != null &&
+      !isRecentSection &&
+        focusedSection != null &&
         blurPreset != AlphabetFocusBlur.OFF &&
         rowSectionKey != focusedSection
     val rawBlend = if (isNonFocused) focusBlendProvider().coerceIn(0f, 1f) else 0f

@@ -80,7 +80,7 @@ fun MistAppIcon(
       val flatColor = if (highContrastBackdrop) Color(0xD215161A) else MistColors.IconTileFillBottom
       val borderColor = prismStyle?.lowPowerBorder ?: MistColors.FrostedPanelBorder
       Modifier.drawBehind {
-        val radius = size.width * 0.31f
+        val radius = size.width * 0.35f
         val corner = CornerRadius(radius, radius)
         drawRoundRect(
           color = flatColor,
@@ -89,16 +89,16 @@ fun MistAppIcon(
         drawRoundRect(
           color = borderColor,
           cornerRadius = corner,
-          style = Stroke(width = 0.9.dp.toPx())
+          style = Stroke(width = 0.75.dp.toPx())
         )
       }
     } else {
       val fillBrush = if (highContrastBackdrop) TILE_FILL_CONTRAST_BRUSH else TILE_FILL_BRUSH
       val sheenBrush = prismStyle?.sheenBrush ?: INNER_SHEEN_BRUSH
       val rimBrush = prismStyle?.rimBrush ?: RIM_HIGHLIGHT_BRUSH
-      val sheenHeightFraction = if (prismStyle != null) 0.68f else 0.44f
+      val sheenHeightFraction = if (prismStyle != null) 0.72f else 0.46f
       Modifier.drawBehind {
-        val radius = size.width * 0.31f
+        val radius = size.width * 0.35f
         val corner = CornerRadius(radius, radius)
         drawRoundRect(
           brush = fillBrush,
@@ -112,14 +112,14 @@ fun MistAppIcon(
         // Delicate liquid crystal upper meniscus pinpoint gleam
         drawRoundRect(
           brush = PEARL_MENISCUS_BRUSH,
-          topLeft = Offset(size.width * 0.14f, size.height * 0.04f),
-          size = Size(size.width * 0.72f, size.height * 0.16f),
-          cornerRadius = CornerRadius(radius * 0.6f, radius * 0.6f)
+          topLeft = Offset(size.width * 0.16f, size.height * 0.05f),
+          size = Size(size.width * 0.68f, size.height * 0.14f),
+          cornerRadius = CornerRadius(radius * 0.7f, radius * 0.7f)
         )
         drawRoundRect(
           brush = rimBrush,
           cornerRadius = corner,
-          style = Stroke(width = 1.0.dp.toPx())
+          style = Stroke(width = 0.8.dp.toPx())
         )
       }
     }
@@ -180,19 +180,19 @@ private object LiquidPrismPalette {
     LiquidPrismStyle(
       sheenBrush = Brush.verticalGradient(
         colors = listOf(
-          c.copy(alpha = 0.34f),
-          c.copy(alpha = 0.11f),
+          c.copy(alpha = 0.28f),
+          c.copy(alpha = 0.09f),
           Color.Transparent
         )
       ),
       rimBrush = Brush.linearGradient(
         colors = listOf(
-          c.copy(alpha = 0.64f),
+          c.copy(alpha = 0.44f),
           MistColors.SpecularRimMid,
-          c.copy(alpha = 0.28f)
+          c.copy(alpha = 0.18f)
         )
       ),
-      lowPowerBorder = c.copy(alpha = 0.46f)
+      lowPowerBorder = c.copy(alpha = 0.36f)
     )
   }
 
