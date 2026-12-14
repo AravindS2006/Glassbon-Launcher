@@ -177,9 +177,15 @@ fun SettingsScreen(
         SectionBlock(title = "Appearance") {
           SegmentedPreferenceRow(
             title = "Icon Style",
+            subtitle = when (prefs.iconStyle) {
+              IconStyle.PURE_MONO -> "Sculpted black & white OLED glass — crisp silhouettes, zero color distraction"
+              IconStyle.DOT_MONO -> "Frosted monochrome glass kissed with each app's brand hue for fast spotting"
+              IconStyle.ORIGINAL -> "Native full-color app icons"
+            },
             options = IconStyle.entries,
             selected = prefs.iconStyle,
             label = { it.displayName },
+            optionTestTag = { "icon_style_${it.name.lowercase()}" },
             onSelect = onSetIconStyle
           )
           DividerLine()

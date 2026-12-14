@@ -3,7 +3,8 @@ package com.example.data.preferences
 import androidx.compose.runtime.Immutable
 
 enum class IconStyle(val displayName: String) {
-  DOT_MONO("Glass Mono"),
+  PURE_MONO("Obsidian Mono"),
+  DOT_MONO("Prism Glass"),
   ORIGINAL("Original")
 }
 
@@ -66,7 +67,7 @@ data class LauncherPreferences(
   val grayscaleWallpaper: Boolean = true,
   val wallpaperDarkening: Float = 0.14f,
   val drawerBlurIntensity: Float = 0.78f,
-  val iconStyle: IconStyle = IconStyle.DOT_MONO,
+  val iconStyle: IconStyle = IconStyle.PURE_MONO,
   val iconSize: IconSize = IconSize.COMPACT,
   val typographyStyle: TypographyStyle = TypographyStyle.CLEAN_SANS,
   val showClock: Boolean = true,

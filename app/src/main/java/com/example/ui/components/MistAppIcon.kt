@@ -61,70 +61,128 @@ fun MistAppIcon(
     produced
   }
 
-  val isGlassMono = iconStyle == IconStyle.DOT_MONO
-  val originalShape = remember(tileSize, isGlassMono) {
-    if (isGlassMono) null else RoundedCornerShape((tileSize.value * 0.30f).dp)
+  val isPureMono = iconStyle == IconStyle.PURE_MONO
+  val isPrismGlass = iconStyle == IconStyle.DOT_MONO
+  val isMonochromeTile = isPureMono || isPrismGlass
+  val originalShape = remember(tileSize, isMonochromeTile) {
+    if (isMonochromeTile) null else RoundedCornerShape((tileSize.value * 0.30f).dp)
   }
 
-  // Quantize extracted brand hue into a 12-entry static Liquid Crystal Prism shader table
-  // -> ZERO per-app GPU Brush allocations during 120Hz scroll while preserving pre-attentive color pop-out!
-  val prismStyle: LiquidPrismStyle? = remember(app.componentKey, iconBitmap, isGlassMono) {
-    if (!isGlassMono) null
+  // Only look up pre-attentive brand hue in Prism Glass mode; Pure Mono skips color lookup completely
+  val prismStyle: LiquidPrismStyle? = remember(app.componentKey, iconBitmap, isPrismGlass) {
+    if (!isPrismGlass) null
     else iconCache.getAccentColor(app.componentKey)?.let { LiquidPrismPalette.forArgb(it) }
   }
 
-  // Ultra-Smooth: translucent liquid-crystal squircle + chromatic refraction sheen + pearl meniscus + specular rim.
-  // Low Power: minimal solid squircle + thin chromatic-kissed hairline stroke (zero gradient passes).
-  val tileModifier = if (isGlassMono) {
-    if (lowPowerMode) {
-      val flatColor = if (highContrastBackdrop) Color(0xD215161A) else MistColors.IconTileFillBottom
-      val borderColor = prismStyle?.lowPowerBorder ?: MistColors.FrostedPanelBorder
-      Modifier.drawBehind {
-        val radius = size.width * 0.35f
-        val corner = CornerRadius(radius, radius)
-        drawRoundRect(
-          color = flatColor,
-          cornerRadius = corner
-        )
-        drawRoundRect(
-          color = borderColor,
-          cornerRadius = corner,
-          style = Stroke(width = 0.75.dp.toPx())
-        )
-      }
-    } else {
-      val fillBrush = if (highContrastBackdrop) TILE_FILL_CONTRAST_BRUSH else TILE_FILL_BRUSH
-      val sheenBrush = prismStyle?.sheenBrush ?: INNER_SHEEN_BRUSH
-      val rimBrush = prismStyle?.rimBrush ?: RIM_HIGHLIGHT_BRUSH
-      val sheenHeightFraction = if (prismStyle != null) 0.72f else 0.46f
-      Modifier.drawBehind {
-        val radius = size.width * 0.35f
-        val corner = CornerRadius(radius, radius)
-        drawRoundRect(
-          brush = fillBrush,
-          cornerRadius = corner
-        )
-        drawRoundRect(
-          brush = sheenBrush,
-          size = Size(size.width, size.height * sheenHeightFraction),
-          cornerRadius = corner
-        )
-        // Delicate liquid crystal upper meniscus pinpoint gleam
-        drawRoundRect(
-          brush = PEARL_MENISCUS_BRUSH,
-          topLeft = Offset(size.width * 0.16f, size.height * 0.05f),
-          size = Size(size.width * 0.68f, size.height * 0.14f),
-          cornerRadius = CornerRadius(radius * 0.7f, radius * 0.7f)
-        )
-        drawRoundRect(
-          brush = rimBrush,
-          cornerRadius = corner,
-          style = Stroke(width = 0.8.dp.toPx())
-        )
+  // Obsidian Mono: deep OLED obsidian well (>13:1 figure-ground contrast) + platinum top-left bevel + pearl meniscus.
+  // Prism Glass: translucent liquid-crystal squircle + chromatic refraction sheen + specular rim.
+  // Low Power: flat solid squircle + thin hairline stroke (zero gradient passes).
+  val tileModifier = when {
+    isPureMono -> {
+      if (lowPowerMode) {
+        val flatColor = if (highContrastBackdrop) Color(0xE80A0B0E) else Color(0xDF0D0E12)
+        val borderColor = if (highContrastBackdrop) Color(0x40FFFFFF) else Color(0x2EFFFFFF)
+        Modifier.drawBehind {
+          val radius = size.width * 0.36f
+          val corner = CornerRadius(radius, radius)
+          drawRoundRect(color = flatColor, cornerRadius = corner)
+          drawRoundRect(
+            color = borderColor,
+            cornerRadius = corner,
+            style = Stroke(width = 0.75.dp.toPx())
+          )
+        }
+      } else {
+        val fillBrush = if (highContrastBackdrop) OBSIDIAN_FILL_CONTRAST_BRUSH else OBSIDIAN_FILL_BRUSH
+        Modifier.drawBehind {
+          val radius = size.width * 0.36f
+          val corner = CornerRadius(radius, radius)
+          drawRoundRect(
+            brush = fillBrush,
+            cornerRadius = corner
+          )
+          // Subtle directional quartz light-catch on upper hemisphere
+          drawRoundRect(
+            brush = OBSIDIAN_SHEEN_BRUSH,
+            size = Size(size.width, size.height * 0.54f),
+            cornerRadius = corner
+          )
+          // Precision machined pearl meniscus pinpoint along top lip
+          drawRoundRect(
+            brush = OBSIDIAN_MENISCUS_BRUSH,
+            topLeft = Offset(size.width * 0.18f, size.height * 0.045f),
+            size = Size(size.width * 0.64f, size.height * 0.11f),
+            cornerRadius = CornerRadius(radius * 0.7f, radius * 0.7f)
+          )
+          // Sculpted platinum-to-graphite diagonal rim for tactile depth without any color noise
+          drawRoundRect(
+            brush = OBSIDIAN_RIM_BRUSH,
+            cornerRadius = corner,
+            style = Stroke(width = 0.78.dp.toPx())
+          )
+        }
       }
     }
-  } else {
-    Modifier.clip(originalShape!!)
+    isPrismGlass -> {
+      if (lowPowerMode) {
+        val flatColor = if (highContrastBackdrop) Color(0xD215161A) else MistColors.IconTileFillBottom
+        val borderColor = prismStyle?.lowPowerBorder ?: MistColors.FrostedPanelBorder
+        Modifier.drawBehind {
+          val radius = size.width * 0.35f
+          val corner = CornerRadius(radius, radius)
+          drawRoundRect(
+            color = flatColor,
+            cornerRadius = corner
+          )
+          drawRoundRect(
+            color = borderColor,
+            cornerRadius = corner,
+            style = Stroke(width = 0.75.dp.toPx())
+          )
+        }
+      } else {
+        val fillBrush = if (highContrastBackdrop) TILE_FILL_CONTRAST_BRUSH else TILE_FILL_BRUSH
+        val sheenBrush = prismStyle?.sheenBrush ?: INNER_SHEEN_BRUSH
+        val rimBrush = prismStyle?.rimBrush ?: RIM_HIGHLIGHT_BRUSH
+        val sheenHeightFraction = if (prismStyle != null) 0.72f else 0.46f
+        Modifier.drawBehind {
+          val radius = size.width * 0.35f
+          val corner = CornerRadius(radius, radius)
+          drawRoundRect(
+            brush = fillBrush,
+            cornerRadius = corner
+          )
+          drawRoundRect(
+            brush = sheenBrush,
+            size = Size(size.width, size.height * sheenHeightFraction),
+            cornerRadius = corner
+          )
+          // Delicate liquid crystal upper meniscus pinpoint gleam
+          drawRoundRect(
+            brush = PEARL_MENISCUS_BRUSH,
+            topLeft = Offset(size.width * 0.16f, size.height * 0.05f),
+            size = Size(size.width * 0.68f, size.height * 0.14f),
+            cornerRadius = CornerRadius(radius * 0.7f, radius * 0.7f)
+          )
+          drawRoundRect(
+            brush = rimBrush,
+            cornerRadius = corner,
+            style = Stroke(width = 0.8.dp.toPx())
+          )
+        }
+      }
+    }
+    else -> {
+      Modifier.clip(originalShape!!)
+    }
+  }
+
+  // Optical glyph sizing: Obsidian Mono uses slightly larger silhouette scale (0.165f inset)
+  // so shape constancy & internal negative space remain instantly recognizable without color.
+  val glyphInsetDp = when {
+    isPureMono -> (tileSize.value * 0.165f).dp
+    isPrismGlass -> (tileSize.value * 0.19f).dp
+    else -> 0.dp
   }
 
   Box(
@@ -148,7 +206,7 @@ fun MistAppIcon(
         contentScale = ContentScale.Fit,
         modifier = Modifier
           .fillMaxSize()
-          .padding(if (isGlassMono) (tileSize.value * 0.19f).dp else 0.dp)
+          .padding(glyphInsetDp)
       )
     } else {
       Text(
@@ -203,6 +261,26 @@ private object LiquidPrismPalette {
     return buckets[idx]
   }
 }
+
+private val OBSIDIAN_FILL_BRUSH = Brush.verticalGradient(
+  colors = listOf(Color(0xE6181A20), Color(0xF0090A0D))
+)
+
+private val OBSIDIAN_FILL_CONTRAST_BRUSH = Brush.verticalGradient(
+  colors = listOf(Color(0xF215171C), Color(0xFA060709))
+)
+
+private val OBSIDIAN_SHEEN_BRUSH = Brush.verticalGradient(
+  colors = listOf(Color(0x28FFFFFF), Color(0x0BFFFFFF), Color.Transparent)
+)
+
+private val OBSIDIAN_MENISCUS_BRUSH = Brush.verticalGradient(
+  colors = listOf(Color(0x46FFFFFF), Color.Transparent)
+)
+
+private val OBSIDIAN_RIM_BRUSH = Brush.linearGradient(
+  colors = listOf(Color(0x52FFFFFF), Color(0x22FFFFFF), Color(0x10FFFFFF))
+)
 
 private val TILE_FILL_BRUSH = Brush.verticalGradient(
   colors = listOf(MistColors.IconTileFillTop, MistColors.IconTileFillBottom)

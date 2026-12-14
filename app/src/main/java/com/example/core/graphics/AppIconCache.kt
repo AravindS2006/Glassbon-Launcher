@@ -75,10 +75,10 @@ class AppIconCache(private val context: Context) {
     }
   }
 
-  suspend fun prewarm(apps: List<AppInfo>, style: IconStyle) {
-    if (apps.isEmpty()) return
+  suspend fun prewarm(apps: List<AppInfo>, style: IconStyle, maxCount: Int = 56) {
+    if (apps.isEmpty() || maxCount <= 0) return
     withContext(Dispatchers.Default) {
-      val limit = apps.size.coerceAtMost(180)
+      val limit = apps.size.coerceAtMost(maxCount)
       for (i in 0 until limit) {
         val app = apps[i]
         val key = "${app.componentKey}_${style.name}"
@@ -88,7 +88,7 @@ class AppIconCache(private val context: Context) {
             bitmap.prepareToDraw()
             cache.put(key, bitmap.asImageBitmap())
           }
-          if (i % 4 == 3) yield()
+          if (i % 2 == 1) yield()
         }
       }
     }
@@ -112,15 +112,29 @@ class AppIconCache(private val context: Context) {
 
   private fun renderIconBitmap(app: AppInfo, style: IconStyle): Bitmap? {
     val sizePx = 72
-    val attempted = if (style == IconStyle.DOT_MONO) ArrayList<Drawable>(4) else null
+    val isMono = style == IconStyle.PURE_MONO || style == IconStyle.DOT_MONO
+    val attempted = if (isMono) ArrayList<Drawable>(4) else null
 
     for (rawDrawable in resolveDrawableCandidates(app)) {
       attempted?.add(rawDrawable)
       val rendered = runCatching {
         val drawable = cloneDrawable(rawDrawable)
         when (style) {
-          IconStyle.ORIGINAL -> renderOriginalDrawable(drawable, sizePx, app.componentKey)
-          IconStyle.DOT_MONO -> renderGlassMonochromeDrawable(drawable, sizePx, app.componentKey)
+          IconStyle.ORIGINAL -> renderOriginalDrawable(drawable, sizePx)
+          IconStyle.PURE_MONO -> renderGlassMonochromeDrawable(
+            drawable = drawable,
+            sizePx = sizePx,
+            componentKey = app.componentKey,
+            extractAccent = false,
+            preserveSilverRelief = true
+          )
+          IconStyle.DOT_MONO -> renderGlassMonochromeDrawable(
+            drawable = drawable,
+            sizePx = sizePx,
+            componentKey = app.componentKey,
+            extractAccent = true,
+            preserveSilverRelief = false
+          )
         }
       }.getOrNull() ?: continue
 
@@ -134,7 +148,7 @@ class AppIconCache(private val context: Context) {
     if (attempted != null) {
       for (rawDrawable in attempted) {
         val fallback = runCatching {
-          renderOriginalDrawable(cloneDrawable(rawDrawable), sizePx, app.componentKey)
+          renderOriginalDrawable(cloneDrawable(rawDrawable), sizePx)
         }.getOrNull() ?: continue
         if (countVisiblePixels(fallback) >= 8) {
           return fallback
@@ -212,16 +226,11 @@ class AppIconCache(private val context: Context) {
     return visible
   }
 
-  private fun renderOriginalDrawable(drawable: Drawable, sizePx: Int, componentKey: String): Bitmap {
+  private fun renderOriginalDrawable(drawable: Drawable, sizePx: Int): Bitmap {
     val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
     drawable.setBounds(0, 0, sizePx, sizePx)
     drawable.draw(canvas)
-    if (!accentColorCache.containsKey(componentKey)) {
-      val px = IntArray(sizePx * sizePx)
-      bmp.getPixels(px, 0, sizePx, 0, 0, sizePx, sizePx)
-      accentColorCache[componentKey] = extractDominantAccentColor(px) ?: 0
-    }
     return bmp
   }
 
@@ -247,10 +256,14 @@ class AppIconCache(private val context: Context) {
   private fun renderGlassMonochromeDrawable(
     drawable: Drawable,
     sizePx: Int,
-    componentKey: String
+    componentKey: String,
+    extractAccent: Boolean,
+    preserveSilverRelief: Boolean
   ): Bitmap {
     val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
+    val glyphTintArgb = if (preserveSilverRelief) 0xFFF7F7F5.toInt() else 0xFFF4F3F1.toInt()
+    val glyphTintRgb = glyphTintArgb and 0x00FFFFFF
 
     // 1. Prefer Android 13+ native monochrome adaptive icon layer ONLY when it renders real non-solid strokes
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && drawable is AdaptiveIconDrawable) {
@@ -260,7 +273,7 @@ class AppIconCache(private val context: Context) {
         val drawn = runCatching {
           val monoLayer = cloneDrawable(rawMono)
           val monoCanvas = Canvas(monoRaw)
-          val pad = (sizePx * 0.16f).toInt()
+          val pad = (sizePx * if (preserveSilverRelief) 0.14f else 0.16f).toInt()
           monoLayer.colorFilter = null
           monoLayer.setBounds(-pad, -pad, sizePx + pad, sizePx + pad)
           monoLayer.draw(monoCanvas)
@@ -269,10 +282,11 @@ class AppIconCache(private val context: Context) {
         val visibleMono = if (drawn) countVisiblePixels(monoRaw) else 0
         val maxReasonableMono = (sizePx * sizePx * 0.94f).toInt()
         if (visibleMono in 16..maxReasonableMono) {
-          // Sample full adaptive icon once (24x24) so Android 13+ monochrome icons still retain their pre-attentive brand hue
-          cacheAccentFromFullDrawable(drawable, componentKey)
+          if (extractAccent) {
+            cacheAccentFromFullDrawable(drawable, componentKey)
+          }
           val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            colorFilter = PorterDuffColorFilter(0xFFF4F3F1.toInt(), PorterDuff.Mode.SRC_IN)
+            colorFilter = PorterDuffColorFilter(glyphTintArgb, PorterDuff.Mode.SRC_IN)
           }
           canvas.drawBitmap(monoRaw, 0f, 0f, tintPaint)
           monoRaw.recycle()
@@ -350,9 +364,8 @@ class AppIconCache(private val context: Context) {
       return bmp
     }
 
-    // Extract dominant chromatic hue from the already-sampled foreground pixels; if the foreground glyph
-    // itself is white-on-color (adaptive icon whose color lives in the background layer), fall back to full drawable.
-    if (!accentColorCache.containsKey(componentKey)) {
+    // Extract dominant chromatic hue ONLY for Prism Glass mode (zero wasted CPU in Pure Mono!)
+    if (extractAccent && !accentColorCache.containsKey(componentKey)) {
       val fgAccent = extractDominantAccentColor(pixels)
       if (fgAccent != null) {
         accentColorCache[componentKey] = fgAccent
@@ -367,7 +380,12 @@ class AppIconCache(private val context: Context) {
 
     if (hasTransparentBackdrop) {
       val lumSpan = maxLum - minLum
-      if (lumSpan > 0.42f && opaqueCount > pixels.size * 0.18f) {
+      if (preserveSilverRelief && lumSpan > 0.24f && opaqueCount > pixels.size * 0.12f) {
+        // Silver-halide tonal relief for Obsidian Mono: preserves internal geometric contrast & negative space
+        // so complex multi-color logos (Chrome, Maps, Photos, Mail) remain instantly recognizable without color.
+        applySilverReliefRamp(pixels, minLum, maxLum)
+        bmp.setPixels(pixels, 0, sizePx, 0, 0, sizePx, sizePx)
+      } else if (lumSpan > 0.42f && opaqueCount > pixels.size * 0.18f) {
         // Dual-tone foreground (e.g. colored badge with white symbol inside): keep inner symbol bright white and outer shell subtle smoked grey
         val threshold = minLum + lumSpan * 0.52f
         for (i in pixels.indices) {
@@ -382,14 +400,14 @@ class AppIconCache(private val context: Context) {
             } else {
               (a * 0.36f).toInt()
             }
-            pixels[i] = (outAlpha shl 24) or 0xF4F3F1
+            pixels[i] = (outAlpha shl 24) or glyphTintRgb
           }
         }
         bmp.setPixels(pixels, 0, sizePx, 0, 0, sizePx, sizePx)
       } else {
-        // Uniform-color or dark glyph on transparent backdrop: tint cleanly to bright frosted off-white
+        // Uniform-color or dark glyph on transparent backdrop: tint cleanly to bright luminous bone-white
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-          colorFilter = PorterDuffColorFilter(0xFFF4F3F1.toInt(), PorterDuff.Mode.SRC_IN)
+          colorFilter = PorterDuffColorFilter(glyphTintArgb, PorterDuff.Mode.SRC_IN)
         }
         canvas.drawBitmap(raw, 0f, 0f, paint)
       }
@@ -422,6 +440,7 @@ class AppIconCache(private val context: Context) {
 
       var extractedForeground = 0
       val outPixels = IntArray(pixels.size)
+      val diffThreshold = if (preserveSilverRelief) 30 else 34
       for (i in pixels.indices) {
         val px = pixels[i]
         val a = Color.alpha(px)
@@ -430,9 +449,9 @@ class AppIconCache(private val context: Context) {
           continue
         }
         val dist = abs(Color.red(px) - bgR) + abs(Color.green(px) - bgG) + abs(Color.blue(px) - bgB)
-        if (dist > 34) {
-          val fgAlpha = min(a, ((dist - 26) * 5).coerceIn(0, 255))
-          outPixels[i] = (fgAlpha shl 24) or 0xF4F3F1
+        if (dist > diffThreshold) {
+          val fgAlpha = min(a, ((dist - (diffThreshold - 8)) * 5).coerceIn(0, 255))
+          outPixels[i] = (fgAlpha shl 24) or glyphTintRgb
           if (fgAlpha > 64) extractedForeground++
         } else {
           outPixels[i] = 0
@@ -456,11 +475,11 @@ class AppIconCache(private val context: Context) {
           val lum = (0.299f * Color.red(px) + 0.587f * Color.green(px) + 0.114f * Color.blue(px)) / 255f
           val norm = ((lum - minLum) / lumSpan).coerceIn(0f, 1f)
           val lifted = if (isMostlyDark) {
-            (0.55f + 0.45f * (1f - norm)).coerceIn(0.45f, 1f)
+            (0.56f + 0.44f * (1f - norm)).coerceIn(0.46f, 1f)
           } else {
-            (0.38f + 0.62f * norm).coerceIn(0.35f, 1f)
+            (0.40f + 0.60f * norm).coerceIn(0.38f, 1f)
           }
-          val c = (lifted * 244f).toInt().coerceIn(85, 248)
+          val c = (lifted * 246f).toInt().coerceIn(92, 248)
           boostedPixels[i] = (a shl 24) or (c shl 16) or (c shl 8) or c
         }
         bmp.setPixels(boostedPixels, 0, sizePx, 0, 0, sizePx, sizePx)
@@ -472,6 +491,54 @@ class AppIconCache(private val context: Context) {
   }
 
   companion object {
+    /**
+     * Sculptural silver-halide luminance relief for Obsidian Mono icons.
+     *
+     * Maps multi-tone foreground artwork onto a crisp, zero-color achromatic ramp
+     * (brushed titanium -> platinum silver -> luminous bone white) using a smooth S-curve
+     * so internal contours and negative space stay immediately recognizable without color.
+     */
+    internal fun applySilverReliefRamp(pixels: IntArray, minLum: Float, maxLum: Float) {
+      val span = (maxLum - minLum).coerceAtLeast(0.05f)
+      var brightSum = 0
+      var opaqueCount = 0
+      for (px in pixels) {
+        if (Color.alpha(px) >= 28) {
+          opaqueCount++
+          val lum = (0.299f * Color.red(px) + 0.587f * Color.green(px) + 0.114f * Color.blue(px)) / 255f
+          if (lum > 0.72f) brightSum++
+        }
+      }
+      // If >68% of opaque foreground pixels are bright (e.g. white badge with dark icon inside),
+      // gently boost darker strokes via alpha/luminance separation so the inner glyph reads crisply.
+      val mostlyBrightBadge = opaqueCount > 0 && brightSum > (opaqueCount * 0.68f)
+
+      for (i in pixels.indices) {
+        val px = pixels[i]
+        val a = Color.alpha(px)
+        if (a < 16) {
+          pixels[i] = 0
+          continue
+        }
+        val lum = (0.299f * Color.red(px) + 0.587f * Color.green(px) + 0.114f * Color.blue(px)) / 255f
+        val norm = ((lum - minLum) / span).coerceIn(0f, 1f)
+        // Smoothstep S-curve accentuates internal logo geometry cleanly
+        val s = norm * norm * (3f - 2f * norm)
+        val tone = if (mostlyBrightBadge) {
+          // Invert-weighted relief: dark inner symbol becomes luminous white; bright outer badge recedes to smoked platinum
+          val inv = 1f - s
+          (0.46f + 0.54f * inv).coerceIn(0.44f, 1f)
+        } else {
+          // Standard relief: brightest elements -> pure bone white (0xF8), midtones -> platinum (0xC8), shadow details -> titanium (0x7E)
+          (0.46f + 0.54f * s).coerceIn(0.44f, 1f)
+        }
+        val r = (tone * 247f).toInt().coerceIn(104, 247)
+        val g = (tone * 247f).toInt().coerceIn(104, 247)
+        val b = (tone * 245f).toInt().coerceIn(104, 245)
+        pixels[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+      }
+    }
+
     /**
      * Extracts a single refined, luminous brand hue from icon pixels using saturation-weighted
      * hue bucketing (Treisman pre-attentive color pop-out channel).

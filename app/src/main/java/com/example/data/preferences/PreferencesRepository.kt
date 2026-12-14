@@ -95,7 +95,7 @@ class PreferencesRepository(private val context: Context) {
       grayscaleWallpaper = prefs[Keys.GRAYSCALE_WALLPAPER] ?: true,
       wallpaperDarkening = (prefs[Keys.WALLPAPER_DARKENING] ?: 0.14f).coerceIn(0f, 0.85f),
       drawerBlurIntensity = (prefs[Keys.DRAWER_BLUR_INTENSITY] ?: 0.78f).coerceIn(0f, 1f),
-      iconStyle = parseEnum(prefs[Keys.ICON_STYLE], IconStyle.DOT_MONO),
+      iconStyle = parseEnum(prefs[Keys.ICON_STYLE], IconStyle.PURE_MONO),
       iconSize = parseEnum(prefs[Keys.ICON_SIZE], IconSize.COMPACT),
       typographyStyle = parseEnum(prefs[Keys.TYPOGRAPHY_STYLE], TypographyStyle.CLEAN_SANS),
       showClock = prefs[Keys.SHOW_CLOCK] ?: true,

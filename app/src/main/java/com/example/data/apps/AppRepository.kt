@@ -46,36 +46,30 @@ class AppRepository(
 
   private val launcherAppsCallback = object : LauncherApps.Callback() {
     override fun onPackageRemoved(packageName: String?, user: UserHandle?) {
-      onIconsInvalidated(packageName)
-      refreshApps()
+      onPackageMutation(packageName)
     }
 
     override fun onPackageAdded(packageName: String?, user: UserHandle?) {
-      onIconsInvalidated(packageName)
-      refreshApps()
+      onPackageMutation(packageName)
     }
 
     override fun onPackageChanged(packageName: String?, user: UserHandle?) {
-      onIconsInvalidated(packageName)
-      refreshApps()
+      onPackageMutation(packageName)
     }
 
     override fun onPackagesAvailable(packageNames: Array<out String>?, user: UserHandle?, replacing: Boolean) {
-      onIconsInvalidated(null)
-      refreshApps()
+      onPackageMutation(null)
     }
 
     override fun onPackagesUnavailable(packageNames: Array<out String>?, user: UserHandle?, replacing: Boolean) {
-      onIconsInvalidated(null)
-      refreshApps()
+      onPackageMutation(null)
     }
   }
 
   private val packageReceiver = object : BroadcastReceiver() {
     override fun onReceive(ctx: Context?, intent: Intent?) {
       val pkg = intent?.data?.schemeSpecificPart
-      onIconsInvalidated(pkg)
-      refreshApps()
+      onPackageMutation(pkg)
     }
   }
 
@@ -87,13 +81,38 @@ class AppRepository(
       ) {
         onIconsInvalidated(null)
       }
-      refreshApps()
+      onPackageMutation(null)
     }
   }
 
   private var registered = false
   private var refreshJob: kotlinx.coroutines.Job? = null
   private var lastRefreshElapsedMs: Long = 0L
+
+  @Volatile
+  private var isForeground: Boolean = true
+
+  @Volatile
+  private var pendingForegroundRefresh: Boolean = false
+
+  private fun onPackageMutation(packageName: String?) {
+    onIconsInvalidated(packageName)
+    if (!isForeground) {
+      // Zero background CPU / PackageManager IPC drain while user is in another app or screen is off;
+      // flushed immediately in a single coalesced pass when returning Home.
+      pendingForegroundRefresh = true
+      return
+    }
+    scheduleDebouncedRefresh()
+  }
+
+  fun setForeground(active: Boolean) {
+    isForeground = active
+    if (active && pendingForegroundRefresh) {
+      pendingForegroundRefresh = false
+      refreshApps()
+    }
+  }
 
   fun startObserving() {
     if (!registered) {
@@ -116,6 +135,8 @@ class AppRepository(
           addAction(Intent.ACTION_USER_UNLOCKED)
         }
       }
+      // Duplicate callbacks from LauncherApps + packageReceiver are coalesced into a single pass
+      // by scheduleDebouncedRefresh() (and deferred completely while backgrounded).
       ContextCompat.registerReceiver(context, packageReceiver, packageFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
       ContextCompat.registerReceiver(context, systemStateReceiver, systemFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
@@ -133,12 +154,25 @@ class AppRepository(
   }
 
   fun refreshIfNeeded(minIntervalMs: Long = 1_000L) {
-    if (SystemClock.elapsedRealtime() - lastRefreshElapsedMs >= minIntervalMs) {
+    if (pendingForegroundRefresh || SystemClock.elapsedRealtime() - lastRefreshElapsedMs >= minIntervalMs) {
+      pendingForegroundRefresh = false
       refreshApps()
     }
   }
 
+  private fun scheduleDebouncedRefresh(delayMs: Long = 250L) {
+    refreshJob?.cancel()
+    refreshJob = scope.launch {
+      kotlinx.coroutines.delay(delayMs)
+      lastRefreshElapsedMs = SystemClock.elapsedRealtime()
+      val discovered = queryLaunchableApps()
+      _apps.value = discovered
+      _isLoading.value = false
+    }
+  }
+
   fun refreshApps() {
+    pendingForegroundRefresh = false
     lastRefreshElapsedMs = SystemClock.elapsedRealtime()
     refreshJob?.cancel()
     refreshJob = scope.launch {

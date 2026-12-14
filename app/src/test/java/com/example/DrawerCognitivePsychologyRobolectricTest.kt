@@ -198,4 +198,40 @@ class DrawerCognitivePsychologyRobolectricTest {
       composeTestRule.onNodeWithTag("drawer_search_input").assertIsDisplayed()
     }
   }
+
+  @Test
+  fun `obsidian mono silver relief preserves achromatic contrast and all three icon styles persist cleanly`() = runBlocking {
+    // 1. Silver-halide relief produces crisp zero-color tonal separation from multi-color artwork
+    val pixels = intArrayOf(
+      Color.TRANSPARENT,
+      Color.rgb(220, 40, 40),   // mid-dark saturated red petal
+      Color.rgb(250, 220, 50),  // bright yellow petal
+      Color.rgb(255, 255, 255)  // pure white highlight center
+    )
+    AppIconCache.applySilverReliefRamp(pixels, minLum = 0.28f, maxLum = 1f)
+    assertEquals(0, Color.alpha(pixels[0]))
+    for (idx in 1..3) {
+      val r = Color.red(pixels[idx])
+      val g = Color.green(pixels[idx])
+      val b = Color.blue(pixels[idx])
+      assertTrue("Expected pure achromatic monochrome pixel at $idx, got ($r,$g,$b)", kotlin.math.abs(r - g) <= 2 && kotlin.math.abs(r - b) <= 3)
+    }
+    assertTrue(
+      "Expected brighter logo regions to map brighter than darker regions for shape recognition",
+      Color.red(pixels[3]) > Color.red(pixels[1]) + 40
+    )
+
+    // 2. Default style is Obsidian Mono (PURE_MONO); Prism Glass (DOT_MONO) and Original remain selectable
+    val repo = PreferencesRepository(ApplicationProvider.getApplicationContext())
+    assertEquals(com.example.data.preferences.IconStyle.PURE_MONO, repo.preferences.first().iconStyle)
+
+    repo.setIconStyle(com.example.data.preferences.IconStyle.DOT_MONO)
+    assertEquals(com.example.data.preferences.IconStyle.DOT_MONO, repo.preferences.first().iconStyle)
+
+    repo.setIconStyle(com.example.data.preferences.IconStyle.ORIGINAL)
+    assertEquals(com.example.data.preferences.IconStyle.ORIGINAL, repo.preferences.first().iconStyle)
+
+    repo.setIconStyle(com.example.data.preferences.IconStyle.PURE_MONO)
+    assertEquals(com.example.data.preferences.IconStyle.PURE_MONO, repo.preferences.first().iconStyle)
+  }
 }

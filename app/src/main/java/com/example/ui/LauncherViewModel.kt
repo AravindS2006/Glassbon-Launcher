@@ -191,6 +191,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
   private val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
   private val systemBatterySaver = MutableStateFlow(readSystemBatterySaver())
+  private val isForegroundFlow = MutableStateFlow(true)
   private var batterySaverReceiverRegistered = false
   private val batterySaverReceiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
@@ -431,23 +432,43 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
       }
     }
 
-    // One-shot background prewarm of app icons in Ultra-Smooth mode so App Drawer opens & scrolls at 60-120 FPS;
-    // in Low Power mode, shrink cache cap and skip background CPU/RAM prewarm completely.
+    // Foreground-only, battery-smart icon prewarm in Ultra-Smooth mode:
+    // - Never runs while user is in another app or screen is off (cancelled immediately on onAppStop).
+    // - Delays briefly after Home launch so first-frame rendering has zero CPU contention.
+    // - Prioritizes Home shortcuts + Recent apps + first visible drawer screens (capped at 56 icons).
     viewModelScope.launch {
       combine(
-        appRepository.apps,
+        derivedAppsFlow.map { Triple(it.homeShortcutApps, it.recentApps, it.visibleApps) }.distinctUntilChanged(),
         effectivePreferences
           .map { it.iconStyle to it.isPowerSaver }
-          .distinctUntilChanged()
-      ) { apps, (style, powerSaver) -> Triple(apps, style, powerSaver) }
-        .collect { (apps, style, powerSaver) ->
-          iconCache.setLowMemoryCap(powerSaver)
-          if (!powerSaver && apps.isNotEmpty()) {
-            iconCache.prewarm(apps, style)
-          }
+          .distinctUntilChanged(),
+        isForegroundFlow
+      ) { (homeApps, recentApps, visibleApps), (style, powerSaver), foreground ->
+        PrewarmInput(homeApps, recentApps, visibleApps, style, powerSaver, foreground)
+      }.collectLatest { input ->
+        iconCache.setLowMemoryCap(input.powerSaver)
+        if (!input.foreground || input.powerSaver || input.visibleApps.isEmpty()) return@collectLatest
+        kotlinx.coroutines.delay(550L)
+        val prioritized = LinkedHashMap<String, AppInfo>(64)
+        for (app in input.homeApps) prioritized[app.componentKey] = app
+        for (app in input.recentApps) prioritized[app.componentKey] = app
+        for (app in input.visibleApps) {
+          if (prioritized.size >= 56) break
+          prioritized[app.componentKey] = app
         }
+        iconCache.prewarm(prioritized.values.toList(), input.style, maxCount = 56)
+      }
     }
   }
+
+  private data class PrewarmInput(
+    val homeApps: List<AppInfo>,
+    val recentApps: List<AppInfo>,
+    val visibleApps: List<AppInfo>,
+    val style: IconStyle,
+    val powerSaver: Boolean,
+    val foreground: Boolean
+  )
 
   private data class LockAppSyncInput(
     val allApps: List<AppInfo>,
@@ -491,6 +512,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun onAppStart() {
+    isForegroundFlow.value = true
+    appRepository.setForeground(true)
     registerBatterySaverReceiver()
     // Package/locale receivers stay registered for the ViewModel's lifetime, so returning Home doesn't need a
     // full PackageManager re-query each time; this is only a slow safety net for events missed while frozen.
@@ -499,6 +522,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun onAppStop() {
+    isForegroundFlow.value = false
+    appRepository.setForeground(false)
     unregisterBatterySaverReceiver()
   }
 
