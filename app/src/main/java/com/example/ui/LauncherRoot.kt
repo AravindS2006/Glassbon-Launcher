@@ -83,9 +83,11 @@ import com.example.core.graphics.AppIconCache
 import com.example.core.haptics.LocalMistHaptics
 import com.example.core.haptics.MistHapticEvent
 import com.example.core.haptics.rememberMistHaptics
+import android.os.Build
 import com.example.data.apps.AppIndexHelper
 import com.example.data.apps.AppInfo
 import com.example.data.preferences.IconStyle
+import com.example.platform.DeviceCompatibilityGuide
 import com.example.platform.rememberSystemClockSnapshot
 import com.example.ui.components.AlphabetRailSide
 import com.example.ui.components.GlassSurface
@@ -195,53 +197,56 @@ fun LauncherRoot(
     }
   }
 
+  val isDrawerTransitioningProvider: () -> Boolean = remember(drawerProgressState, drawerPullFraction) {
+    {
+      drawerProgressState.value < 0.992f || drawerPullFraction.floatValue > 0.01f
+    }
+  }
+  val showBaseWallpaper by remember {
+    derivedStateOf {
+      !prefs.useSystemWallpaper &&
+        (prefs.effectiveLowEffects ||
+          uiState.wallpaper.drawerBlurredBitmap == null ||
+          drawerProgressState.value < 0.995f ||
+          drawerPullFraction.floatValue > 0.01f)
+    }
+  }
+
   CompositionLocalProvider(LocalMistHaptics provides mistHaptics) {
   Box(
     modifier = Modifier
       .fillMaxSize()
-      .background(MistColors.NearBlack)
+      .then(
+        if (prefs.useSystemWallpaper) Modifier else Modifier.background(MistColors.NearBlack)
+      )
   ) {
-    // 1. Base sharp wallpaper layer with subtle optical glass-lens depth zoom (pure GPU matrix)
-    val wallpaperDepthModifier = if (prefs.effectiveReducedMotion || prefs.effectiveLowEffects) {
-      Modifier.fillMaxSize()
-    } else {
-      Modifier
-        .fillMaxSize()
-        .graphicsLayer {
-          val ep = effectiveDrawerProgressProvider()
-          if (ep > 0.001f) {
-            val s = 1f + (0.045f * ep)
-            scaleX = s
-            scaleY = s
-          }
-        }
-    }
+    // 1. Base sharp wallpaper layer (skipped entirely in Device System Wallpaper mode or when fully covered by pre-baked drawer backdrop)
     val homeBmp = uiState.wallpaper.homeBitmap
-    if (homeBmp != null) {
-      Image(
-        bitmap = homeBmp,
-        contentDescription = stringResource(R.string.cd_home_wallpaper),
-        contentScale = ContentScale.Crop,
-        modifier = wallpaperDepthModifier
-      )
-    } else {
-      Image(
-        painter = painterResource(id = R.drawable.img_default_forest_wallpaper),
-        contentDescription = stringResource(R.string.cd_home_wallpaper),
-        contentScale = ContentScale.Crop,
-        modifier = wallpaperDepthModifier
-      )
+    if (showBaseWallpaper) {
+      if (homeBmp != null) {
+        Image(
+          bitmap = homeBmp,
+          contentDescription = stringResource(R.string.cd_home_wallpaper),
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize()
+        )
+      } else {
+        Image(
+          painter = painterResource(id = R.drawable.img_default_forest_wallpaper),
+          contentDescription = stringResource(R.string.cd_home_wallpaper),
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize()
+        )
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .background(BOTTOM_ATMOSPHERIC_SCRIM)
+        )
+      }
     }
 
-    // Subtle bottom atmospheric gradient for contrast
-    Box(
-      modifier = Modifier
-        .fillMaxSize()
-        .background(BOTTOM_ATMOSPHERIC_SCRIM)
-    )
-
-    // User-configurable wallpaper darkening veil
-    if (prefs.wallpaperDarkening > 0f) {
+    // User-configurable wallpaper darkening veil (skipped when fully covered by opaque drawer backdrop)
+    if (prefs.wallpaperDarkening > 0f && (prefs.useSystemWallpaper || showBaseWallpaper)) {
       Box(
         modifier = Modifier
           .fillMaxSize()
@@ -249,51 +254,28 @@ fun LauncherRoot(
       )
     }
 
-    // 2. Pre-blurred luminous liquid-glass backdrop for the App Drawer (skips duplicate image pass in Low Power mode)
+    // 2. Single-pass pre-baked frosted backdrop for the App Drawer (zero extra gradient overdraw layers!)
     if (showDrawerLayer) {
-      val drawerBmp = uiState.wallpaper.drawerBlurredBitmap ?: homeBmp
-      Box(
-        modifier = Modifier
-          .fillMaxSize()
-          .graphicsLayer { alpha = effectiveDrawerProgressProvider() }
-      ) {
-        if (!prefs.effectiveLowEffects && drawerBmp != null) {
-          Image(
-            bitmap = drawerBmp,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-              .fillMaxSize()
-              .graphicsLayer {
-                if (!prefs.effectiveReducedMotion) {
-                  val ep = effectiveDrawerProgressProvider()
-                  val s = 1.03f + (0.025f * ep)
-                  scaleX = s
-                  scaleY = s
-                }
-              }
-          )
-        }
+      val drawerBmp = if (prefs.useSystemWallpaper) null else uiState.wallpaper.drawerBlurredBitmap
+      if (!prefs.effectiveLowEffects && drawerBmp != null) {
+        Image(
+          bitmap = drawerBmp,
+          contentDescription = null,
+          contentScale = ContentScale.Crop,
+          modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer { alpha = effectiveDrawerProgressProvider() }
+        )
+      } else {
         Box(
           modifier = Modifier
             .fillMaxSize()
-            .then(
-              if (prefs.effectiveLowEffects) {
-                Modifier.background(Color(0xBD0D0E11))
-              } else {
-                Modifier.background(DRAWER_CRYSTAL_VEIL_BRUSH)
-              }
+            .graphicsLayer { alpha = effectiveDrawerProgressProvider() }
+            .background(
+              if (prefs.useSystemWallpaper) Color(0xD60B0C10)
+              else Color(0xC20D0E12)
             )
         )
-        // Subtle luminous top-crown atmospheric frost sheen unique to Gliss liquid glass
-        if (!prefs.effectiveLowEffects) {
-          Box(
-            modifier = Modifier
-              .fillMaxWidth()
-              .height(220.dp)
-              .background(DRAWER_TOP_AURORA_BRUSH)
-          )
-        }
       }
     }
 
@@ -307,6 +289,7 @@ fun LauncherRoot(
         hideRightAlphabetRail = activeHomeScrubSide != null,
         hideLeftAlphabetRail = activeHomeScrubSide == AlphabetRailSide.LEFT,
         homeScrubPullProvider = { homeScrubPullRatio.floatValue },
+        isDrawerTransitioningProvider = isDrawerTransitioningProvider,
         onPullDismissFractionChanged = { frac ->
           drawerPullFraction.floatValue = frac
         },
@@ -407,6 +390,7 @@ fun LauncherRoot(
           viewModel.openAccessibilityLockSetup(context)
         },
         onOpenLockScreenSettings = { viewModel.openLockScreenSettings(context) },
+        onOpenSystemNavigationSettings = { viewModel.openSystemNavigationSettings(context) },
         onRequestDefaultHome = onRequestDefaultHome,
         onStartWalkthrough = { viewModel.startWalkthrough() },
         onClose = { viewModel.closeOverlay() }
@@ -422,6 +406,8 @@ fun LauncherRoot(
         uiState = uiState,
         onPickWallpaperUri = viewModel::applyPickedWallpaper,
         onRestoreDefault = viewModel::restoreDefaultWallpaper,
+        onSetUseSystemWallpaper = viewModel::setUseSystemWallpaper,
+        onSyncToSystemWallpaper = { viewModel.syncWallpaperToSystem(context) },
         onSetGrayscale = viewModel::setGrayscaleWallpaper,
         onSetDarkening = viewModel::setWallpaperDarkening,
         onSetBlurIntensity = viewModel::setDrawerBlurIntensity,
@@ -508,6 +494,7 @@ fun LauncherRoot(
     if (uiState.showAccessibilityDisclosureDialog) {
       AccessibilityLockDisclosureDialog(
         onAllow = { viewModel.acceptAccessibilityDisclosure(context) },
+        onOpenAppInfo = { viewModel.openOwnAppInfo(context) },
         onDecline = { viewModel.declineAccessibilityDisclosure() }
       )
     }
@@ -585,22 +572,6 @@ private val BOTTOM_ATMOSPHERIC_SCRIM = Brush.verticalGradient(
 )
 
 private val DRAWER_SLIDE_ORIGIN = TransformOrigin(0.5f, 0.25f)
-
-private val DRAWER_CRYSTAL_VEIL_BRUSH = Brush.verticalGradient(
-  colorStops = arrayOf(
-    0.0f to Color(0x46151822),
-    0.45f to Color(0x5E11131B),
-    1.0f to Color(0x780B0C11)
-  )
-)
-
-private val DRAWER_TOP_AURORA_BRUSH = Brush.verticalGradient(
-  colorStops = arrayOf(
-    0.0f to Color(0x28E8F0FF),
-    0.35f to Color(0x0EE0EAFF),
-    1.0f to Color.Transparent
-  )
-)
 
 @Composable
 private fun LockAppPickerDialog(
@@ -936,16 +907,20 @@ private fun LockPickerAppRow(
 @Composable
 private fun AccessibilityLockDisclosureDialog(
   onAllow: () -> Unit,
+  onOpenAppInfo: () -> Unit,
   onDecline: () -> Unit
 ) {
   val haptics = LocalMistHaptics.current
+  val oemGuide = remember { DeviceCompatibilityGuide.accessibilityGuideFor() }
+  val isAndroid13Plus = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
   Dialog(
     onDismissRequest = onDecline,
     properties = DialogProperties(usePlatformDefaultWidth = false)
   ) {
     GlassSurface(
       shape = RoundedCornerShape(24.dp),
-      backgroundColor = Color(0xF016171B),
+      backgroundColor = Color(0xF216171B),
       modifier = Modifier
         .padding(horizontal = 16.dp, vertical = 24.dp)
         .fillMaxWidth()
@@ -994,43 +969,160 @@ private fun AccessibilityLockDisclosureDialog(
           }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         Text(
           text = stringResource(R.string.accessibility_disclosure_body),
           fontFamily = FunctionalSansFontFamily,
-          fontSize = 13.sp,
-          lineHeight = 19.sp,
-          color = MistColors.OffWhite.copy(alpha = 0.90f)
+          fontSize = 12.5.sp,
+          lineHeight = 18.sp,
+          color = MistColors.OffWhite.copy(alpha = 0.88f)
         )
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        // Exact OEM-tailored step-by-step instructions showing the exact menu & switch to tap
         Column(
           verticalArrangement = Arrangement.spacedBy(8.dp),
           modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(Color(0x18FFFFFF))
-            .border(0.6.dp, Color(0x2AFFFFFF), RoundedCornerShape(14.dp))
+            .background(Color(0x22FFFFFF))
+            .border(0.75.dp, Color(0x45FFFFFF), RoundedCornerShape(14.dp))
             .padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag("accessibility_oem_steps_card")
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Text(
+              text = "EXACT STEPS (${oemGuide.deviceFamily.uppercase()})",
+              fontFamily = FunctionalSansFontFamily,
+              fontWeight = FontWeight.SemiBold,
+              fontSize = 10.sp,
+              letterSpacing = 0.9.sp,
+              color = MistColors.PureWhite.copy(alpha = 0.85f)
+            )
+          }
+          // Highlighted badge showing exact service name to look for
+          Box(
+            modifier = Modifier
+              .clip(RoundedCornerShape(8.dp))
+              .background(Color(0x2EFFFFFF))
+              .border(0.6.dp, Color(0x52FFFFFF), RoundedCornerShape(8.dp))
+              .padding(horizontal = 10.dp, vertical = 5.dp)
+          ) {
+            Text(
+              text = "Look for: ${DeviceCompatibilityGuide.SERVICE_DISPLAY_NAME}",
+              fontFamily = FunctionalSansFontFamily,
+              fontWeight = FontWeight.SemiBold,
+              fontSize = 12.sp,
+              color = MistColors.PureWhite
+            )
+          }
+          oemGuide.steps.forEachIndexed { idx, stepText ->
+            Row(
+              verticalAlignment = Alignment.Top,
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Box(
+                modifier = Modifier
+                  .padding(top = 1.dp)
+                  .size(18.dp)
+                  .clip(RoundedCornerShape(9.dp))
+                  .background(MistColors.PureWhite),
+                contentAlignment = Alignment.Center
+              ) {
+                Text(
+                  text = "${idx + 1}",
+                  fontFamily = FunctionalSansFontFamily,
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 10.5.sp,
+                  color = MistColors.NearBlack
+                )
+              }
+              Spacer(modifier = Modifier.width(8.dp))
+              Text(
+                text = stepText,
+                fontFamily = FunctionalSansFontFamily,
+                fontSize = 12.5.sp,
+                lineHeight = 17.5.sp,
+                color = MistColors.PureWhite.copy(alpha = 0.94f),
+                modifier = Modifier.weight(1f)
+              )
+            }
+          }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Column(
+          verticalArrangement = Arrangement.spacedBy(7.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0x14FFFFFF))
+            .border(0.6.dp, Color(0x26FFFFFF), RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
           DisclosureBulletRow(text = stringResource(R.string.accessibility_disclosure_bullet_scope))
           DisclosureBulletRow(text = stringResource(R.string.accessibility_disclosure_bullet_privacy))
           DisclosureBulletRow(text = stringResource(R.string.accessibility_disclosure_bullet_offline))
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        if (isAndroid13Plus) {
+          Spacer(modifier = Modifier.height(10.dp))
+          Column(
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(12.dp))
+              .background(Color(0x16FFFFFF))
+              .padding(horizontal = 12.dp, vertical = 10.dp)
+          ) {
+            Text(
+              text = oemGuide.restrictedSettingHint,
+              fontFamily = FunctionalSansFontFamily,
+              fontSize = 11.5.sp,
+              lineHeight = 16.sp,
+              color = MistColors.OffWhite.copy(alpha = 0.80f)
+            )
+            OutlinedButton(
+              onClick = {
+                haptics.trigger(MistHapticEvent.TAP_LIGHT)
+                onOpenAppInfo()
+              },
+              shape = RoundedCornerShape(10.dp),
+              colors = ButtonDefaults.outlinedButtonColors(contentColor = MistColors.PureWhite),
+              modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 40.dp)
+                .testTag("accessibility_open_app_info_button")
+            ) {
+              Text(
+                text = "Restricted setting? Open App Info",
+                fontFamily = FunctionalSansFontFamily,
+                fontSize = 12.sp,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+          }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
 
         Text(
           text = stringResource(R.string.accessibility_disclosure_footnote),
           fontFamily = FunctionalSansFontFamily,
           fontSize = 11.5.sp,
-          lineHeight = 16.5.sp,
+          lineHeight = 16.sp,
           color = MistColors.MistGrey.copy(alpha = 0.85f)
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
         HorizontalDivider(color = MistColors.HairlineDivider)
         Spacer(modifier = Modifier.height(12.dp))
 

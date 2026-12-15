@@ -371,6 +371,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         .map { prefs ->
           WallpaperKey(
             path = prefs.customWallpaperPath,
+            useSystemWallpaper = prefs.useSystemWallpaper,
             grayscale = prefs.grayscaleWallpaper,
             blur = prefs.drawerBlurIntensity,
             lowEffects = prefs.effectiveLowEffects
@@ -378,13 +379,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
         .distinctUntilChanged()
         .collectLatest { key ->
-          val processed = wallpaperProcessor.loadProcessedWallpaper(
-            customPath = key.path,
-            grayscale = key.grayscale,
-            blurIntensity = key.blur,
-            lowEffectsMode = key.lowEffects
-          )
-          wallpaperState.value = processed
+          if (key.useSystemWallpaper) {
+            wallpaperState.value = ProcessedWallpaper(
+              homeBitmap = null,
+              drawerBlurredBitmap = null,
+              isTopBright = false
+            )
+          } else {
+            val processed = wallpaperProcessor.loadProcessedWallpaper(
+              customPath = key.path,
+              grayscale = key.grayscale,
+              blurIntensity = key.blur,
+              lowEffectsMode = key.lowEffects
+            )
+            wallpaperState.value = processed
+          }
         }
     }
 
@@ -479,6 +488,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
   private data class WallpaperKey(
     val path: String?,
+    val useSystemWallpaper: Boolean,
     val grayscale: Boolean,
     val blur: Float,
     val lowEffects: Boolean
@@ -528,8 +538,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun onTrimMemory(level: Int) {
-    if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+    // Keep pre-warmed icons & wallpaper bitmaps alive across normal app-switches and Recents
+    // (TRIM_MEMORY_UI_HIDDEN=20 / TRIM_MEMORY_BACKGROUND=40); only evict under real memory pressure.
+    if (level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE ||
+      level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+    ) {
       iconCache.trimForMemoryPressure()
+    }
+    if (level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE ||
+      level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+    ) {
       wallpaperProcessor.trimCache()
     }
   }
@@ -764,7 +782,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     transientState.update { it.copy(isAccessibilityLockEnabled = enabled) }
     if (enabled) {
       val opened = runCatching {
-        context.startActivity(GlissLockAccessibilityService.createAccessibilitySettingsIntent())
+        context.startActivity(GlissLockAccessibilityService.createAccessibilitySettingsIntent(context))
       }.isSuccess
       if (!opened) {
         transientState.update { it.copy(statusMessage = "Accessibility Settings unavailable.") }
@@ -786,14 +804,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
       preferencesRepository.setAccessibilityLockDeclined(false)
     }
     val opened = runCatching {
-      context.startActivity(GlissLockAccessibilityService.createAccessibilitySettingsIntent())
+      context.startActivity(GlissLockAccessibilityService.createAccessibilitySettingsIntent(context))
     }.isSuccess
     if (!opened) {
       transientState.update { it.copy(statusMessage = "Could not open Android Accessibility Settings.") }
     } else {
       transientState.update {
-        it.copy(statusMessage = "Enable Gliss One-Tap Screen Lock in Accessibility Settings")
+        it.copy(statusMessage = "Find \"Gliss One-Tap Screen Lock\" and turn it ON")
       }
+    }
+  }
+
+  fun openOwnAppInfo(context: Context = appContext) {
+    if (!SystemActionsHelper.openAppInfo(context, context.packageName)) {
+      transientState.update { it.copy(statusMessage = "App Info unavailable.") }
     }
   }
 
@@ -1026,10 +1050,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     toggleQuickActions(false)
   }
 
+  fun openSystemNavigationSettings(context: Context = appContext) {
+    if (!SystemActionsHelper.openSystemNavigationSettings(context)) {
+      transientState.update { it.copy(statusMessage = "Navigation settings unavailable.") }
+    }
+  }
+
   fun applyPickedWallpaper(uri: Uri) {
     viewModelScope.launch {
       val savedPath = wallpaperProcessor.persistPickedWallpaper(uri)
       if (savedPath != null) {
+        preferencesRepository.setUseSystemWallpaper(false)
         preferencesRepository.setCustomWallpaperPath(savedPath)
       } else {
         transientState.update { it.copy(statusMessage = "Could not load selected image.") }
@@ -1040,7 +1071,32 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
   fun restoreDefaultWallpaper() {
     viewModelScope.launch {
       wallpaperProcessor.clearCustomWallpaperFiles()
+      preferencesRepository.setUseSystemWallpaper(false)
       preferencesRepository.setCustomWallpaperPath(null)
+    }
+  }
+
+  fun setUseSystemWallpaper(enabled: Boolean) {
+    viewModelScope.launch { preferencesRepository.setUseSystemWallpaper(enabled) }
+  }
+
+  fun syncWallpaperToSystem(context: Context = appContext) {
+    val prefs = uiState.value.preferences
+    viewModelScope.launch {
+      val uri = wallpaperProcessor.exportActiveWallpaperForSystemSync(
+        customPath = prefs.customWallpaperPath,
+        grayscale = prefs.grayscaleWallpaper,
+        darkening = prefs.wallpaperDarkening
+      )
+      if (uri != null && SystemActionsHelper.launchSystemWallpaperSync(context, uri)) {
+        transientState.update {
+          it.copy(statusMessage = "Tap Set Wallpaper so Recents matches Gliss seamlessly")
+        }
+      } else {
+        transientState.update {
+          it.copy(statusMessage = "Could not launch system wallpaper picker.")
+        }
+      }
     }
   }
 

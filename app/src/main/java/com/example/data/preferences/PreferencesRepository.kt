@@ -45,6 +45,7 @@ class PreferencesRepository(private val context: Context) {
     val HOME_SHORTCUT_LIMIT = intPreferencesKey("home_shortcut_limit")
     val HIDDEN_KEYS = stringSetPreferencesKey("hidden_keys")
     val CUSTOM_WALLPAPER_PATH = stringPreferencesKey("custom_wallpaper_path")
+    val USE_SYSTEM_WALLPAPER = booleanPreferencesKey("use_system_wallpaper")
     val GRAYSCALE_WALLPAPER = booleanPreferencesKey("grayscale_wallpaper")
     val WALLPAPER_DARKENING = floatPreferencesKey("wallpaper_darkening")
     val DRAWER_BLUR_INTENSITY = floatPreferencesKey("drawer_blur_intensity")
@@ -92,6 +93,7 @@ class PreferencesRepository(private val context: Context) {
       homeShortcutLimit = (prefs[Keys.HOME_SHORTCUT_LIMIT] ?: 6).coerceIn(4, 7),
       hiddenKeys = prefs[Keys.HIDDEN_KEYS] ?: emptySet(),
       customWallpaperPath = prefs[Keys.CUSTOM_WALLPAPER_PATH]?.takeIf { it.isNotBlank() },
+      useSystemWallpaper = prefs[Keys.USE_SYSTEM_WALLPAPER] ?: false,
       grayscaleWallpaper = prefs[Keys.GRAYSCALE_WALLPAPER] ?: true,
       wallpaperDarkening = (prefs[Keys.WALLPAPER_DARKENING] ?: 0.14f).coerceIn(0f, 0.85f),
       drawerBlurIntensity = (prefs[Keys.DRAWER_BLUR_INTENSITY] ?: 0.78f).coerceIn(0f, 1f),
@@ -210,6 +212,10 @@ class PreferencesRepository(private val context: Context) {
         prefs[Keys.CUSTOM_WALLPAPER_PATH] = path
       }
     }
+  }
+
+  suspend fun setUseSystemWallpaper(enabled: Boolean) {
+    dataStore.edit { it[Keys.USE_SYSTEM_WALLPAPER] = enabled }
   }
 
   suspend fun setGrayscaleWallpaper(enabled: Boolean) {

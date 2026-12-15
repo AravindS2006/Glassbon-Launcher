@@ -144,6 +144,7 @@ fun AppDrawerScreen(
   hideRightAlphabetRail: Boolean = false,
   hideLeftAlphabetRail: Boolean = false,
   homeScrubPullProvider: () -> Float = { 0f },
+  isDrawerTransitioningProvider: () -> Boolean = { false },
   onPullDismissFractionChanged: (Float) -> Unit = {},
   onJumpTargetHandled: () -> Unit = {},
   onLaunchApp: (AppInfo) -> Unit,
@@ -379,11 +380,14 @@ fun AppDrawerScreen(
     }
   }
   val focusBlendProvider: () -> Float = remember(focusBlend) { { focusBlend.value } }
-  val isSpotlightMotionProvider: () -> Boolean = remember(listState, targetContinuousRowState, currentIsScrubbingState) {
+  val currentIsDrawerTransitioningProvider by rememberUpdatedState(isDrawerTransitioningProvider)
+  val isSpotlightMotionProvider: () -> Boolean = remember(listState, targetContinuousRowState, currentIsScrubbingState, pullDownOffset) {
     {
       currentIsScrubbingState.value ||
         listState.isScrollInProgress ||
-        targetContinuousRowState.floatValue >= 0f
+        targetContinuousRowState.floatValue >= 0f ||
+        pullDownOffset.value > 0.5f ||
+        currentIsDrawerTransitioningProvider()
     }
   }
 

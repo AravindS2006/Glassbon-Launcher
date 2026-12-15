@@ -16,7 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -74,52 +74,34 @@ fun MistAppIcon(
     else iconCache.getAccentColor(app.componentKey)?.let { LiquidPrismPalette.forArgb(it) }
   }
 
-  // Obsidian Mono: deep OLED obsidian well (>13:1 figure-ground contrast) + platinum top-left bevel + pearl meniscus.
-  // Prism Glass: translucent liquid-crystal squircle + chromatic refraction sheen + specular rim.
-  // Low Power: flat solid squircle + thin hairline stroke (zero gradient passes).
+  // All geometry (CornerRadius, Stroke, Size, Offset) is cached per layout pass via drawWithCache,
+  // avoiding per-frame allocations & halving GPU shader switches during 60-120Hz scrolling.
   val tileModifier = when {
     isPureMono -> {
       if (lowPowerMode) {
         val flatColor = if (highContrastBackdrop) Color(0xE80A0B0E) else Color(0xDF0D0E12)
         val borderColor = if (highContrastBackdrop) Color(0x40FFFFFF) else Color(0x2EFFFFFF)
-        Modifier.drawBehind {
+        Modifier.drawWithCache {
           val radius = size.width * 0.36f
           val corner = CornerRadius(radius, radius)
-          drawRoundRect(color = flatColor, cornerRadius = corner)
-          drawRoundRect(
-            color = borderColor,
-            cornerRadius = corner,
-            style = Stroke(width = 0.75.dp.toPx())
-          )
+          val stroke = Stroke(width = 0.75.dp.toPx())
+          onDrawBehind {
+            drawRoundRect(color = flatColor, cornerRadius = corner)
+            drawRoundRect(color = borderColor, cornerRadius = corner, style = stroke)
+          }
         }
       } else {
         val fillBrush = if (highContrastBackdrop) OBSIDIAN_FILL_CONTRAST_BRUSH else OBSIDIAN_FILL_BRUSH
-        Modifier.drawBehind {
+        Modifier.drawWithCache {
           val radius = size.width * 0.36f
           val corner = CornerRadius(radius, radius)
-          drawRoundRect(
-            brush = fillBrush,
-            cornerRadius = corner
-          )
-          // Subtle directional quartz light-catch on upper hemisphere
-          drawRoundRect(
-            brush = OBSIDIAN_SHEEN_BRUSH,
-            size = Size(size.width, size.height * 0.54f),
-            cornerRadius = corner
-          )
-          // Precision machined pearl meniscus pinpoint along top lip
-          drawRoundRect(
-            brush = OBSIDIAN_MENISCUS_BRUSH,
-            topLeft = Offset(size.width * 0.18f, size.height * 0.045f),
-            size = Size(size.width * 0.64f, size.height * 0.11f),
-            cornerRadius = CornerRadius(radius * 0.7f, radius * 0.7f)
-          )
-          // Sculpted platinum-to-graphite diagonal rim for tactile depth without any color noise
-          drawRoundRect(
-            brush = OBSIDIAN_RIM_BRUSH,
-            cornerRadius = corner,
-            style = Stroke(width = 0.78.dp.toPx())
-          )
+          val stroke = Stroke(width = 0.78.dp.toPx())
+          onDrawBehind {
+            // Single sculpted obsidian glass body with baked upper-hemisphere quartz light-catch
+            drawRoundRect(brush = fillBrush, cornerRadius = corner)
+            // Precision machined platinum-to-graphite diagonal rim for tactile OLED depth
+            drawRoundRect(brush = OBSIDIAN_RIM_BRUSH, cornerRadius = corner, style = stroke)
+          }
         }
       }
     }
@@ -127,48 +109,30 @@ fun MistAppIcon(
       if (lowPowerMode) {
         val flatColor = if (highContrastBackdrop) Color(0xD215161A) else MistColors.IconTileFillBottom
         val borderColor = prismStyle?.lowPowerBorder ?: MistColors.FrostedPanelBorder
-        Modifier.drawBehind {
+        Modifier.drawWithCache {
           val radius = size.width * 0.35f
           val corner = CornerRadius(radius, radius)
-          drawRoundRect(
-            color = flatColor,
-            cornerRadius = corner
-          )
-          drawRoundRect(
-            color = borderColor,
-            cornerRadius = corner,
-            style = Stroke(width = 0.75.dp.toPx())
-          )
+          val stroke = Stroke(width = 0.75.dp.toPx())
+          onDrawBehind {
+            drawRoundRect(color = flatColor, cornerRadius = corner)
+            drawRoundRect(color = borderColor, cornerRadius = corner, style = stroke)
+          }
         }
       } else {
         val fillBrush = if (highContrastBackdrop) TILE_FILL_CONTRAST_BRUSH else TILE_FILL_BRUSH
         val sheenBrush = prismStyle?.sheenBrush ?: INNER_SHEEN_BRUSH
         val rimBrush = prismStyle?.rimBrush ?: RIM_HIGHLIGHT_BRUSH
         val sheenHeightFraction = if (prismStyle != null) 0.72f else 0.46f
-        Modifier.drawBehind {
+        Modifier.drawWithCache {
           val radius = size.width * 0.35f
           val corner = CornerRadius(radius, radius)
-          drawRoundRect(
-            brush = fillBrush,
-            cornerRadius = corner
-          )
-          drawRoundRect(
-            brush = sheenBrush,
-            size = Size(size.width, size.height * sheenHeightFraction),
-            cornerRadius = corner
-          )
-          // Delicate liquid crystal upper meniscus pinpoint gleam
-          drawRoundRect(
-            brush = PEARL_MENISCUS_BRUSH,
-            topLeft = Offset(size.width * 0.16f, size.height * 0.05f),
-            size = Size(size.width * 0.68f, size.height * 0.14f),
-            cornerRadius = CornerRadius(radius * 0.7f, radius * 0.7f)
-          )
-          drawRoundRect(
-            brush = rimBrush,
-            cornerRadius = corner,
-            style = Stroke(width = 0.8.dp.toPx())
-          )
+          val sheenSize = Size(size.width, size.height * sheenHeightFraction)
+          val stroke = Stroke(width = 0.8.dp.toPx())
+          onDrawBehind {
+            drawRoundRect(brush = fillBrush, cornerRadius = corner)
+            drawRoundRect(brush = sheenBrush, size = sheenSize, cornerRadius = corner)
+            drawRoundRect(brush = rimBrush, cornerRadius = corner, style = stroke)
+          }
         }
       }
     }
@@ -189,10 +153,9 @@ fun MistAppIcon(
     modifier = modifier
       .size(tileSize)
       .then(
-        if (reducedMotion) Modifier else Modifier.graphicsLayer {
-          val s = if (isPressed) 0.91f else 1f
-          scaleX = s
-          scaleY = s
+        if (!isPressed || reducedMotion) Modifier else Modifier.graphicsLayer {
+          scaleX = 0.91f
+          scaleY = 0.91f
         }
       )
       .then(tileModifier),
@@ -263,23 +226,23 @@ private object LiquidPrismPalette {
 }
 
 private val OBSIDIAN_FILL_BRUSH = Brush.verticalGradient(
-  colors = listOf(Color(0xE6181A20), Color(0xF0090A0D))
+  colorStops = arrayOf(
+    0.0f to Color(0xF02B2E38),
+    0.26f to Color(0xEC181A21),
+    1.0f to Color(0xF208090C)
+  )
 )
 
 private val OBSIDIAN_FILL_CONTRAST_BRUSH = Brush.verticalGradient(
-  colors = listOf(Color(0xF215171C), Color(0xFA060709))
-)
-
-private val OBSIDIAN_SHEEN_BRUSH = Brush.verticalGradient(
-  colors = listOf(Color(0x28FFFFFF), Color(0x0BFFFFFF), Color.Transparent)
-)
-
-private val OBSIDIAN_MENISCUS_BRUSH = Brush.verticalGradient(
-  colors = listOf(Color(0x46FFFFFF), Color.Transparent)
+  colorStops = arrayOf(
+    0.0f to Color(0xF6252831),
+    0.26f to Color(0xF414161C),
+    1.0f to Color(0xFA050608)
+  )
 )
 
 private val OBSIDIAN_RIM_BRUSH = Brush.linearGradient(
-  colors = listOf(Color(0x52FFFFFF), Color(0x22FFFFFF), Color(0x10FFFFFF))
+  colors = listOf(Color(0x56FFFFFF), Color(0x22FFFFFF), Color(0x10FFFFFF))
 )
 
 private val TILE_FILL_BRUSH = Brush.verticalGradient(

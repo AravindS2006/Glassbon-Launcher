@@ -7,11 +7,14 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Shader
 import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.content.FileProvider
 import com.example.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -85,18 +88,30 @@ class WallpaperProcessor(private val context: Context) {
     val sourceBitmap = loadSourceBitmap(customPath, maxDimension = targetMaxDim)
       ?: return@withContext ProcessedWallpaper(null, null, isTopBright = true)
 
-    val processedHome = renderOptimizedHomeBitmap(sourceBitmap, grayscale)
-    if (processedHome !== sourceBitmap) {
+    val rawHome = renderOptimizedHomeBitmap(sourceBitmap, grayscale)
+    if (rawHome !== sourceBitmap) {
       sourceBitmap.recycle()
     }
 
-    val regions = computeRegionLuminance(processedHome)
+    val regions = computeRegionLuminance(rawHome)
 
+    // Pre-bake the frosted crystal veil + top aurora frost directly into the downscaled blurred bitmap
+    // off-thread, eliminating 2 full-screen GPU alpha-blended layers on every drawer frame.
     val drawerBitmap = if (lowEffectsMode || blurIntensity <= 0.05f) {
       null
     } else {
       val blurRadius = (5 + (blurIntensity * 13f)).toInt().coerceIn(4, 18)
-      createBlurredVariant(processedHome, blurRadius)
+      createBlurredVariant(rawHome, blurRadius)?.also { bmp ->
+        bakeDrawerCrystalVeil(bmp)
+        bmp.prepareToDraw()
+      }
+    }
+
+    // Pre-bake the subtle bottom atmospheric gradient directly into homeBitmap off-thread
+    // so Home renders in 1 single opaque GPU pass with zero extra full-screen scrim overdraw.
+    val processedHome = bakeHomeAtmosphericScrim(rawHome).also { bmp ->
+      if (bmp !== rawHome) rawHome.recycle()
+      bmp.prepareToDraw()
     }
 
     val result = ProcessedWallpaper(
@@ -111,6 +126,46 @@ class WallpaperProcessor(private val context: Context) {
       cachedResult = result
     }
     result
+  }
+
+  /**
+   * Exports Gliss's currently active wallpaper (with grayscale & darkening applied) to a private
+   * cache file exposed via FileProvider so Android's built-in Wallpaper setter can apply it to the
+   * system wallpaper with zero extra permissions—eliminating Recents wallpaper switching.
+   */
+  suspend fun exportActiveWallpaperForSystemSync(
+    customPath: String?,
+    grayscale: Boolean,
+    darkening: Float
+  ): Uri? = withContext(Dispatchers.IO) {
+    val source = loadSourceBitmap(customPath, maxDimension = 1600) ?: return@withContext null
+    val rendered = renderOptimizedHomeBitmap(source, grayscale)
+    if (rendered !== source) source.recycle()
+
+    val exportBitmap = if (rendered.isMutable) {
+      rendered
+    } else {
+      rendered.copy(Bitmap.Config.RGB_565, true).also { rendered.recycle() }
+    }
+
+    try {
+      val canvas = Canvas(exportBitmap)
+      val clampedDark = darkening.coerceIn(0f, 0.85f)
+      if (clampedDark > 0.01f) {
+        val alpha = (clampedDark * 255f).toInt().coerceIn(0, 255)
+        canvas.drawColor(Color.argb(alpha, 11, 11, 13))
+      }
+      val shareDir = File(context.cacheDir, "wallpaper_share").apply { mkdirs() }
+      val target = File(shareDir, "gliss_wallpaper_sync.jpg")
+      FileOutputStream(target).use { out ->
+        exportBitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
+      }
+      FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
+    } catch (_: Exception) {
+      null
+    } finally {
+      exportBitmap.recycle()
+    }
   }
 
   private fun loadSourceBitmap(customPath: String?, maxDimension: Int): Bitmap? {
@@ -202,6 +257,70 @@ class WallpaperProcessor(private val context: Context) {
     }
     canvas.drawBitmap(source, 0f, 0f, paint)
     return out
+  }
+
+  private fun bakeHomeAtmosphericScrim(source: Bitmap): Bitmap {
+    val target = if (source.isMutable && source.config == Bitmap.Config.RGB_565) {
+      source
+    } else {
+      source.copy(Bitmap.Config.RGB_565, true)
+    }
+    val w = target.width.toFloat()
+    val h = target.height.toFloat()
+    val canvas = Canvas(target)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      shader = LinearGradient(
+        0f,
+        0f,
+        0f,
+        h,
+        intArrayOf(
+          0x0F0B0B0D,
+          0x00000000,
+          0x260B0B0D,
+          0x6B0B0B0D
+        ),
+        floatArrayOf(0f, 0.36f, 0.72f, 1f),
+        Shader.TileMode.CLAMP
+      )
+    }
+    canvas.drawRect(0f, 0f, w, h, paint)
+    return target
+  }
+
+  private fun bakeDrawerCrystalVeil(blurred: Bitmap) {
+    val w = blurred.width.toFloat()
+    val h = blurred.height.toFloat()
+    val canvas = Canvas(blurred)
+    val veilPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      shader = LinearGradient(
+        0f,
+        0f,
+        0f,
+        h,
+        intArrayOf(
+          0x9E101218.toInt(),
+          0xBA0C0E13.toInt(),
+          0xCF090A0D.toInt()
+        ),
+        floatArrayOf(0f, 0.50f, 1f),
+        Shader.TileMode.CLAMP
+      )
+    }
+    canvas.drawRect(0f, 0f, w, h, veilPaint)
+
+    val auroraPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      shader = LinearGradient(
+        0f,
+        0f,
+        0f,
+        h * 0.28f,
+        intArrayOf(0x1EFFFFFF, 0x09FFFFFF, 0x00000000),
+        floatArrayOf(0f, 0.48f, 1f),
+        Shader.TileMode.CLAMP
+      )
+    }
+    canvas.drawRect(0f, 0f, w, h * 0.28f, auroraPaint)
   }
 
   private data class RegionBrightness(

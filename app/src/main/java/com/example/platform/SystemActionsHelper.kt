@@ -1,5 +1,6 @@
 package com.example.platform
 
+import android.app.WallpaperManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -39,6 +40,55 @@ object SystemActionsHelper {
     } catch (_: ActivityNotFoundException) {
       false
     }
+  }
+
+  /**
+   * Opens Android's System Navigation / Gesture settings when exposed by the OEM,
+   * gracefully falling back to Display or main Device Settings.
+   */
+  fun openSystemNavigationSettings(context: Context): Boolean {
+    val needsNewTask = context !is android.app.Activity
+    val candidates = listOf(
+      Intent("android.settings.SYSTEM_NAVIGATION_SETTINGS"),
+      Intent("com.android.settings.GESTURE_NAVIGATION_SETTINGS"),
+      Intent(Settings.ACTION_DISPLAY_SETTINGS),
+      Intent(Settings.ACTION_SETTINGS)
+    )
+    for (intent in candidates) {
+      if (needsNewTask) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      if (tryStartActivity(context, intent)) return true
+    }
+    return false
+  }
+
+  /**
+   * Launches Android's built-in Wallpaper Crop & Set UI for [imageUri] using zero permissions.
+   * Lets users sync Gliss's active Forest or custom wallpaper to the OS system wallpaper so
+   * Recents/Overview transitions never flash to a mismatched wallpaper.
+   */
+  fun launchSystemWallpaperSync(context: Context, imageUri: Uri): Boolean {
+    val needsNewTask = context !is android.app.Activity
+    val cropIntent = runCatching {
+      WallpaperManager.getInstance(context).getCropAndSetWallpaperIntent(imageUri).apply {
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (needsNewTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+    }.getOrNull()
+    if (cropIntent != null && tryStartActivity(context, cropIntent)) {
+      return true
+    }
+
+    val attachIntent = Intent(Intent.ACTION_ATTACH_DATA).apply {
+      addCategory(Intent.CATEGORY_DEFAULT)
+      setDataAndType(imageUri, "image/jpeg")
+      putExtra("mimeType", "image/jpeg")
+      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      if (needsNewTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    val chooser = Intent.createChooser(attachIntent, "Set as System Wallpaper").apply {
+      if (needsNewTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    return tryStartActivity(context, chooser)
   }
 
   fun openLockScreenSettings(context: Context): Boolean {

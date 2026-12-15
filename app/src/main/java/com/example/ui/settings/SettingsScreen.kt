@@ -30,24 +30,33 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.BuildConfig
 import com.example.R
 import com.example.core.haptics.LocalMistHaptics
@@ -60,8 +69,10 @@ import com.example.data.preferences.IconStyle
 import com.example.data.preferences.PerformanceProfile
 import com.example.data.preferences.QuickActionMode
 import com.example.data.preferences.TypographyStyle
+import com.example.platform.DeviceCompatibilityGuide
 import com.example.ui.LauncherUiState
 import com.example.ui.components.GlassSurface
+import com.example.ui.theme.EditorialDisplayFontFamily
 import com.example.ui.theme.FunctionalSansFontFamily
 import com.example.ui.theme.MistColors
 
@@ -93,6 +104,7 @@ fun SettingsScreen(
   onOpenLockAppPicker: () -> Unit,
   onOpenAccessibilityLockSetup: () -> Unit,
   onOpenLockScreenSettings: () -> Unit,
+  onOpenSystemNavigationSettings: () -> Unit = {},
   onRequestDefaultHome: () -> Unit,
   onStartWalkthrough: () -> Unit,
   onClose: () -> Unit
@@ -100,6 +112,7 @@ fun SettingsScreen(
   BackHandler(onBack = onClose)
   val prefs = uiState.preferences
   val haptics = LocalMistHaptics.current
+  var showGestureGuideDialog by remember { mutableStateOf(false) }
 
   Box(
     modifier = Modifier
@@ -207,7 +220,11 @@ fun SettingsScreen(
           DividerLine()
           NavigationPreferenceRow(
             title = "Wallpaper & Frosted Glass",
-            subtitle = if (prefs.grayscaleWallpaper) "Grayscale atmosphere" else "Full color",
+            subtitle = when {
+              prefs.useSystemWallpaper -> "Device system wallpaper · Seamless Recents"
+              prefs.grayscaleWallpaper -> "Grayscale atmosphere"
+              else -> "Full color"
+            },
             testTag = "settings_wallpaper_row",
             onClick = onOpenWallpaperStudio
           )
@@ -395,6 +412,17 @@ fun SettingsScreen(
           )
           DividerLine()
           NavigationPreferenceRow(
+            title = "Navigation Gestures & OEM Guide",
+            subtitle = if (DeviceCompatibilityGuide.isGestureRestrictedByOem()) {
+              "MIUI / HyperOS restricts gestures on 3rd-party launchers — tap for details"
+            } else {
+              "Open system navigation settings or resolve edge Back gesture conflicts"
+            },
+            testTag = "settings_navigation_gestures_row",
+            onClick = { showGestureGuideDialog = true }
+          )
+          DividerLine()
+          NavigationPreferenceRow(
             title = if (uiState.isDefaultLauncher) "Change Default Home App" else "Default Home Application",
             subtitle = if (uiState.isDefaultLauncher) {
               "Gliss Launcher is active — tap to switch to another launcher"
@@ -438,6 +466,122 @@ fun SettingsScreen(
         }
 
         Spacer(modifier = Modifier.height(24.dp))
+      }
+    }
+
+    if (showGestureGuideDialog) {
+      GestureNavigationGuideDialog(
+        isOemRestricted = DeviceCompatibilityGuide.isGestureRestrictedByOem(),
+        onOpenNavigationSettings = {
+          showGestureGuideDialog = false
+          onOpenSystemNavigationSettings()
+        },
+        onDismiss = { showGestureGuideDialog = false }
+      )
+    }
+  }
+}
+
+@Composable
+private fun GestureNavigationGuideDialog(
+  isOemRestricted: Boolean,
+  onOpenNavigationSettings: () -> Unit,
+  onDismiss: () -> Unit
+) {
+  val haptics = LocalMistHaptics.current
+  Dialog(
+    onDismissRequest = onDismiss,
+    properties = DialogProperties(usePlatformDefaultWidth = false)
+  ) {
+    GlassSurface(
+      shape = RoundedCornerShape(24.dp),
+      backgroundColor = Color(0xF216171B),
+      modifier = Modifier
+        .padding(horizontal = 18.dp, vertical = 24.dp)
+        .fillMaxWidth()
+        .widthIn(max = 420.dp)
+        .testTag("gesture_navigation_guide_dialog")
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+      ) {
+        Text(
+          text = "SYSTEM NAVIGATION",
+          fontFamily = FunctionalSansFontFamily,
+          fontWeight = FontWeight.SemiBold,
+          fontSize = 10.5.sp,
+          letterSpacing = 1.1.sp,
+          color = MistColors.FrostedGrey
+        )
+        Text(
+          text = "Navigation Gestures",
+          fontFamily = EditorialDisplayFontFamily,
+          fontSize = 24.sp,
+          color = MistColors.PureWhite
+        )
+        Text(
+          text = if (isOemRestricted) {
+            "On Xiaomi, Redmi, and Poco devices running MIUI or HyperOS, the operating system itself switches back to 3-button navigation whenever any third-party Home launcher is set as default. This is an OS-level lock controlled by SystemUI."
+          } else {
+            "Gliss Launcher supports Android's full-screen Gesture Navigation cleanly. If your phone switched to 3-button navigation after changing your default Home app, you can re-enable Gesture Navigation in System Settings."
+          },
+          fontFamily = FunctionalSansFontFamily,
+          fontSize = 13.sp,
+          lineHeight = 19.sp,
+          color = MistColors.OffWhite.copy(alpha = 0.90f)
+        )
+        Text(
+          text = "Tip: If Android's left-edge Back gesture conflicts with Gliss's left alphabet drag, turn off \"Left Hidden Alphabet Edge\" under Appearance.",
+          fontFamily = FunctionalSansFontFamily,
+          fontSize = 12.sp,
+          lineHeight = 17.sp,
+          color = MistColors.FrostedGrey
+        )
+        HorizontalDivider(color = MistColors.HairlineDivider)
+        Button(
+          onClick = {
+            haptics.trigger(MistHapticEvent.CONFIRM)
+            onOpenNavigationSettings()
+          },
+          shape = RoundedCornerShape(14.dp),
+          colors = ButtonDefaults.buttonColors(
+            containerColor = MistColors.PureWhite,
+            contentColor = MistColors.NearBlack
+          ),
+          modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .testTag("gesture_open_settings_button")
+        ) {
+          Text(
+            text = "Open System Navigation Settings",
+            fontFamily = FunctionalSansFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.5.sp,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+        TextButton(
+          onClick = {
+            haptics.trigger(MistHapticEvent.TAP_LIGHT)
+            onDismiss()
+          },
+          modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 44.dp)
+        ) {
+          Text(
+            text = "Close",
+            fontFamily = FunctionalSansFontFamily,
+            fontSize = 13.sp,
+            color = MistColors.MistGrey
+          )
+        }
       }
     }
   }

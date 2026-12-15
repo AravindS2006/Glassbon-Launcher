@@ -64,6 +64,7 @@ data class LauncherPreferences(
   val homeShortcutLimit: Int = 6,
   val hiddenKeys: Set<String> = emptySet(),
   val customWallpaperPath: String? = null,
+  val useSystemWallpaper: Boolean = false,
   val grayscaleWallpaper: Boolean = true,
   val wallpaperDarkening: Float = 0.14f,
   val drawerBlurIntensity: Float = 0.78f,

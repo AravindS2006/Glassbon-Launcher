@@ -59,6 +59,8 @@ fun WallpaperStudioScreen(
   uiState: LauncherUiState,
   onPickWallpaperUri: (Uri) -> Unit,
   onRestoreDefault: () -> Unit,
+  onSetUseSystemWallpaper: (Boolean) -> Unit,
+  onSyncToSystemWallpaper: () -> Unit,
   onSetGrayscale: (Boolean) -> Unit,
   onSetDarkening: (Float) -> Unit,
   onSetBlurIntensity: (Float) -> Unit,
@@ -134,85 +136,40 @@ fun WallpaperStudioScreen(
     ) {
       Column(
         modifier = Modifier.padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
       ) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-          Button(
-            onClick = {
-              haptics.trigger(MistHapticEvent.CONFIRM)
-              photoPickerLauncher.launch(
-                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-              )
-            },
-            colors = ButtonDefaults.buttonColors(
-              containerColor = MistColors.OffWhite,
-              contentColor = MistColors.NearBlack
-            ),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier
-              .weight(1f)
-              .heightIn(min = 48.dp)
-              .testTag("wallpaper_pick_button")
-          ) {
-            Text(
-              text = "Choose Photo",
-              fontFamily = FunctionalSansFontFamily,
-              fontSize = 13.5.sp,
-              maxLines = 1,
-              softWrap = false,
-              overflow = TextOverflow.Ellipsis
-            )
-          }
-
-          if (prefs.customWallpaperPath != null) {
-            OutlinedButton(
-              onClick = {
-                haptics.trigger(MistHapticEvent.TAP_LIGHT)
-                onRestoreDefault()
-              },
-              colors = ButtonDefaults.outlinedButtonColors(contentColor = MistColors.OffWhite),
-              shape = RoundedCornerShape(12.dp),
-              modifier = Modifier
-                .heightIn(min = 48.dp)
-                .testTag("wallpaper_restore_button")
-            ) {
-              Text(
-                text = "Restore Forest",
-                fontFamily = FunctionalSansFontFamily,
-                fontSize = 13.5.sp,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-              )
-            }
-          }
-        }
-
+        // Match Phone System Wallpaper toggle (eliminates Recents wallpaper flash & GPU overdraw)
         Row(
           verticalAlignment = Alignment.CenterVertically,
           modifier = Modifier
             .fillMaxWidth()
             .clickable {
               haptics.trigger(MistHapticEvent.TAP_LIGHT)
-              onSetGrayscale(!prefs.grayscaleWallpaper)
+              onSetUseSystemWallpaper(!prefs.useSystemWallpaper)
             }
             .padding(vertical = 2.dp)
+            .testTag("wallpaper_system_toggle_row")
         ) {
-          Text(
-            text = "Monochrome Grayscale",
-            fontFamily = FunctionalSansFontFamily,
-            fontSize = 14.sp,
-            color = MistColors.OffWhite,
-            modifier = Modifier.weight(1f)
-          )
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "Use Device System Wallpaper",
+              fontFamily = FunctionalSansFontFamily,
+              fontSize = 14.sp,
+              color = MistColors.OffWhite
+            )
+            Text(
+              text = "Seamless Recents transition with zero wallpaper switch or lag",
+              fontFamily = FunctionalSansFontFamily,
+              fontSize = 11.5.sp,
+              color = MistColors.FrostedGrey
+            )
+          }
+          Spacer(modifier = Modifier.width(10.dp))
           Switch(
-            checked = prefs.grayscaleWallpaper,
+            checked = prefs.useSystemWallpaper,
             onCheckedChange = {
               haptics.trigger(MistHapticEvent.TAP_LIGHT)
-              onSetGrayscale(it)
+              onSetUseSystemWallpaper(it)
             },
             colors = SwitchDefaults.colors(
               checkedThumbColor = MistColors.NearBlack,
@@ -221,6 +178,117 @@ fun WallpaperStudioScreen(
               uncheckedTrackColor = MistColors.SecondaryCharcoal
             )
           )
+        }
+
+        if (!prefs.useSystemWallpaper) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+          ) {
+            Button(
+              onClick = {
+                haptics.trigger(MistHapticEvent.CONFIRM)
+                photoPickerLauncher.launch(
+                  PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+              },
+              colors = ButtonDefaults.buttonColors(
+                containerColor = MistColors.OffWhite,
+                contentColor = MistColors.NearBlack
+              ),
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+                .testTag("wallpaper_pick_button")
+            ) {
+              Text(
+                text = "Choose Photo",
+                fontFamily = FunctionalSansFontFamily,
+                fontSize = 13.5.sp,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+
+            if (prefs.customWallpaperPath != null) {
+              OutlinedButton(
+                onClick = {
+                  haptics.trigger(MistHapticEvent.TAP_LIGHT)
+                  onRestoreDefault()
+                },
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MistColors.OffWhite),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                  .heightIn(min = 48.dp)
+                  .testTag("wallpaper_restore_button")
+              ) {
+                Text(
+                  text = "Restore Forest",
+                  fontFamily = FunctionalSansFontFamily,
+                  fontSize = 13.5.sp,
+                  maxLines = 1,
+                  softWrap = false,
+                  overflow = TextOverflow.Ellipsis
+                )
+              }
+            }
+          }
+
+          OutlinedButton(
+            onClick = {
+              haptics.trigger(MistHapticEvent.CONFIRM)
+              onSyncToSystemWallpaper()
+            },
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = MistColors.OffWhite),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .heightIn(min = 46.dp)
+              .testTag("wallpaper_sync_system_button")
+          ) {
+            Text(
+              text = "Sync to Phone Wallpaper (Smooth Recents)",
+              fontFamily = FunctionalSansFontFamily,
+              fontSize = 13.sp,
+              maxLines = 1,
+              softWrap = false,
+              overflow = TextOverflow.Ellipsis
+            )
+          }
+
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+              .fillMaxWidth()
+              .clickable {
+                haptics.trigger(MistHapticEvent.TAP_LIGHT)
+                onSetGrayscale(!prefs.grayscaleWallpaper)
+              }
+              .padding(vertical = 2.dp)
+          ) {
+            Text(
+              text = "Monochrome Grayscale",
+              fontFamily = FunctionalSansFontFamily,
+              fontSize = 14.sp,
+              color = MistColors.OffWhite,
+              modifier = Modifier.weight(1f)
+            )
+            Switch(
+              checked = prefs.grayscaleWallpaper,
+              onCheckedChange = {
+                haptics.trigger(MistHapticEvent.TAP_LIGHT)
+                onSetGrayscale(it)
+              },
+              colors = SwitchDefaults.colors(
+                checkedThumbColor = MistColors.NearBlack,
+                checkedTrackColor = MistColors.OffWhite,
+                uncheckedThumbColor = MistColors.MistGrey,
+                uncheckedTrackColor = MistColors.SecondaryCharcoal
+              )
+            )
+          }
         }
 
         Column {
