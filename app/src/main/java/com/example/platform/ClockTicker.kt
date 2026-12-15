@@ -49,11 +49,33 @@ fun rememberSystemClockSnapshot(): ClockSnapshot {
   var snapshot by remember { mutableStateOf(formatCurrentClockSnapshot(context)) }
 
   DisposableEffect(context, lifecycleOwner) {
-    val refresh = { snapshot = formatCurrentClockSnapshot(context) }
+    var lastMinuteBucket = System.currentTimeMillis() / 60_000L
+    var isStarted = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+    var needsRefreshOnStart = false
+
+    fun refreshIfChanged(force: Boolean = false) {
+      val nowMillis = System.currentTimeMillis()
+      val bucket = nowMillis / 60_000L
+      if (!force && bucket == lastMinuteBucket) return
+      lastMinuteBucket = bucket
+      val next = formatCurrentClockSnapshot(context, nowMillis)
+      if (next != snapshot) {
+        snapshot = next
+      }
+    }
 
     val receiver = object : BroadcastReceiver() {
       override fun onReceive(ctx: Context?, intent: Intent?) {
-        refresh()
+        val action = intent?.action
+        val force = action == Intent.ACTION_TIME_CHANGED ||
+          action == Intent.ACTION_TIMEZONE_CHANGED ||
+          action == Intent.ACTION_LOCALE_CHANGED
+        if (!isStarted) {
+          needsRefreshOnStart = true
+          if (force) lastMinuteBucket = -1L
+          return
+        }
+        refreshIfChanged(force = force)
       }
     }
     val filter = IntentFilter().apply {
@@ -63,41 +85,32 @@ fun rememberSystemClockSnapshot(): ClockSnapshot {
       addAction(Intent.ACTION_LOCALE_CHANGED)
     }
 
-    var receiverRegistered = false
-    fun registerTickReceiver() {
-      if (!receiverRegistered) {
-        val registeredOk = runCatching {
-          ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-        }.isSuccess
-        receiverRegistered = registeredOk
-      }
-    }
-    fun unregisterTickReceiver() {
-      if (receiverRegistered) {
-        receiverRegistered = false
-        runCatching { context.unregisterReceiver(receiver) }
-      }
-    }
-
-    if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-      registerTickReceiver()
-    }
+    // Register once for the Composable's lifetime (never register/unregister on ON_START/ON_STOP)
+    // so opening or dismissing Recent Apps performs ZERO blocking AMS Binder IPCs on the UI thread.
+    val receiverRegistered = runCatching {
+      ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+    }.isSuccess
 
     val lifecycleObserver = LifecycleEventObserver { _, event ->
       when (event) {
         Lifecycle.Event.ON_START -> {
-          registerTickReceiver()
-          refresh()
+          isStarted = true
+          val force = needsRefreshOnStart
+          needsRefreshOnStart = false
+          refreshIfChanged(force = force)
         }
-        Lifecycle.Event.ON_RESUME -> refresh()
-        Lifecycle.Event.ON_STOP -> unregisterTickReceiver()
+        Lifecycle.Event.ON_STOP -> {
+          isStarted = false
+        }
         else -> Unit
       }
     }
     lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
 
     onDispose {
-      unregisterTickReceiver()
+      if (receiverRegistered) {
+        runCatching { context.unregisterReceiver(receiver) }
+      }
       lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
     }
   }

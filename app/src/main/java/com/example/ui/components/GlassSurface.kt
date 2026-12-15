@@ -18,10 +18,10 @@ import androidx.compose.ui.unit.dp
 import com.example.ui.theme.MistColors
 
 /**
- * Gliss signature translucent frosted liquid-glass surface.
+ * Gliss signature translucent obsidian glass surface.
  *
- * Uses [Modifier.drawWithCache] to pre-build its optical top meniscus sheen and diagonal specular
- * refraction rim once per layout size (zero per-frame gradient allocations, zero offscreen blur FBOs).
+ * Uses [Modifier.drawWithCache] to pre-build its subtle neutral top highlight and precision
+ * hairline rim once per layout size (zero per-frame gradient allocations, zero milky haze).
  */
 @Composable
 fun GlassSurface(
@@ -42,29 +42,30 @@ fun GlassSurface(
       .clip(shape)
       .drawWithCache {
         val topLifted = Color(
-          red = (backgroundColor.red + 0.08f).coerceAtMost(1f),
-          green = (backgroundColor.green + 0.09f).coerceAtMost(1f),
-          blue = (backgroundColor.blue + 0.11f).coerceAtMost(1f),
-          alpha = (backgroundColor.alpha * 0.94f).coerceIn(0.18f, 0.96f)
+          red = (backgroundColor.red + 0.025f).coerceAtMost(1f),
+          green = (backgroundColor.green + 0.025f).coerceAtMost(1f),
+          blue = (backgroundColor.blue + 0.028f).coerceAtMost(1f),
+          alpha = backgroundColor.alpha.coerceIn(0.24f, 0.98f)
         )
         val bodyBrush = Brush.verticalGradient(
           colors = listOf(topLifted, backgroundColor)
         )
+        val meniscusHeight = (size.height * 0.14f).coerceAtLeast(1f)
         val meniscusBrush = Brush.verticalGradient(
-          colors = listOf(Color(0x28FFFFFF), Color(0x0AFFFFFF), Color.Transparent),
+          colors = listOf(Color(0x10FFFFFF), Color.Transparent),
           startY = 0f,
-          endY = (size.height * 0.36f).coerceAtLeast(1f)
+          endY = meniscusHeight
         )
         onDrawBehind {
           drawRect(brush = bodyBrush)
           drawRect(
             brush = meniscusBrush,
             topLeft = Offset.Zero,
-            size = Size(size.width, size.height * 0.36f)
+            size = Size(size.width, meniscusHeight)
           )
         }
       }
-      .border(0.9.dp, LIQUID_GLASS_RIM_BRUSH, shape)
+      .border(0.8.dp, LIQUID_GLASS_RIM_BRUSH, shape)
   }
 
   Box(
@@ -75,8 +76,8 @@ fun GlassSurface(
 
 internal val LIQUID_GLASS_RIM_BRUSH = Brush.linearGradient(
   colors = listOf(
-    MistColors.SpecularRimTop,
-    MistColors.SpecularRimMid,
-    MistColors.SpecularRimBottom
+    Color(0x46FFFFFF),
+    Color(0x16FFFFFF),
+    Color(0x26FFFFFF)
   )
 )

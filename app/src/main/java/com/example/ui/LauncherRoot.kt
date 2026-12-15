@@ -213,15 +213,16 @@ fun LauncherRoot(
   }
 
   CompositionLocalProvider(LocalMistHaptics provides mistHaptics) {
+  val homeBmp = uiState.wallpaper.homeBitmap
+  val needsFallbackBaseFill = !prefs.useSystemWallpaper && homeBmp == null && !showDrawerLayer
   Box(
     modifier = Modifier
       .fillMaxSize()
       .then(
-        if (prefs.useSystemWallpaper) Modifier else Modifier.background(MistColors.NearBlack)
+        if (needsFallbackBaseFill) Modifier.background(MistColors.NearBlack) else Modifier
       )
   ) {
     // 1. Base sharp wallpaper layer (skipped entirely in Device System Wallpaper mode or when fully covered by pre-baked drawer backdrop)
-    val homeBmp = uiState.wallpaper.homeBitmap
     if (showBaseWallpaper) {
       if (homeBmp != null) {
         Image(
@@ -454,6 +455,7 @@ fun LauncherRoot(
         linkedLockAppLabel = uiState.linkedLockApp?.label,
         isAccessibilityLockEnabled = uiState.isAccessibilityLockEnabled,
         reducedMotion = prefs.effectiveReducedMotion,
+        lowPowerMode = prefs.effectiveLowEffects,
         onLockScreen = { viewModel.triggerScreenLock(context) },
         onOpenLibrary = { viewModel.openDrawer(withSearch = false) },
         onOpenSearch = { viewModel.openDrawer(withSearch = true) },

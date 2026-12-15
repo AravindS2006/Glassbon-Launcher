@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -50,6 +51,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,6 +68,7 @@ fun QuickActionsOverlay(
   linkedLockAppLabel: String? = null,
   isAccessibilityLockEnabled: Boolean = false,
   reducedMotion: Boolean = false,
+  lowPowerMode: Boolean = false,
   onLockScreen: () -> Unit,
   onOpenLibrary: () -> Unit,
   onOpenSearch: () -> Unit,
@@ -94,7 +97,7 @@ fun QuickActionsOverlay(
   Box(
     modifier = Modifier
       .fillMaxSize()
-      .background(Color(0x660B0B0D))
+      .background(Color(0x8A07080A))
       .clickable(
         interactionSource = remember { MutableInteractionSource() },
         indication = null,
@@ -108,7 +111,7 @@ fun QuickActionsOverlay(
       modifier = Modifier
         .align(Alignment.BottomEnd)
         .fillMaxWidth()
-        .widthIn(max = 320.dp)
+        .widthIn(max = 324.dp)
         .graphicsLayer {
           val p = reveal.value
           alpha = p.coerceIn(0f, 1f)
@@ -121,7 +124,10 @@ fun QuickActionsOverlay(
           indication = null,
           onClick = {}
         ),
-      shape = RoundedCornerShape(22.dp)
+      shape = RoundedCornerShape(24.dp),
+      backgroundColor = Color(0xF5111215),
+      borderColor = Color(0x30FFFFFF),
+      lowPowerMode = lowPowerMode
     ) {
       Column(
         modifier = Modifier
@@ -131,19 +137,26 @@ fun QuickActionsOverlay(
         Text(
           text = stringResource(R.string.quick_actions_title),
           fontFamily = FunctionalSansFontFamily,
-          fontSize = 18.sp,
+          fontWeight = FontWeight.SemiBold,
+          fontSize = 17.sp,
+          letterSpacing = (-0.2).sp,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
-          color = MistColors.OffWhite,
+          color = MistColors.PureWhite,
           modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
         )
 
-        HorizontalDivider(color = MistColors.HairlineDivider)
+        HorizontalDivider(
+          color = MistColors.HairlineDivider,
+          modifier = Modifier.padding(bottom = 4.dp)
+        )
 
+        val lockActive = linkedLockAppLabel != null || isAccessibilityLockEnabled
         QuickActionRow(
           icon = Icons.Rounded.PowerSettingsNew,
           label = stringResource(R.string.action_lock_screen),
           badge = linkedLockAppLabel ?: if (isAccessibilityLockEnabled) "Active" else "Set Up",
+          badgeHighlighted = lockActive,
           testTag = "qa_lock_screen",
           onClick = onLockScreen
         )
@@ -186,7 +199,7 @@ fun QuickActionsOverlay(
 
         HorizontalDivider(
           color = MistColors.HairlineDivider,
-          modifier = Modifier.padding(vertical = 4.dp)
+          modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
         )
 
         QuickActionRow(
@@ -195,6 +208,7 @@ fun QuickActionsOverlay(
             if (isDefaultLauncher) R.string.action_change_default_home else R.string.action_set_default_home
           ),
           badge = if (isDefaultLauncher) "Switch" else "Set",
+          badgeHighlighted = !isDefaultLauncher,
           testTag = "qa_default_home",
           onClick = onRequestDefaultHome
         )
@@ -209,13 +223,17 @@ fun QuickActionsOverlay(
   }
 }
 
+private val IconWellShape = RoundedCornerShape(10.dp)
+private val BadgePillShape = RoundedCornerShape(8.dp)
+
 @Composable
 private fun QuickActionRow(
   icon: ImageVector,
   label: String,
   testTag: String,
   onClick: () -> Unit,
-  badge: String? = null
+  badge: String? = null,
+  badgeHighlighted: Boolean = false
 ) {
   val haptics = LocalMistHaptics.current
   Row(
@@ -223,8 +241,9 @@ private fun QuickActionRow(
     horizontalArrangement = Arrangement.Start,
     modifier = Modifier
       .fillMaxWidth()
+      .padding(horizontal = 8.dp)
       .heightIn(min = 48.dp)
-      .clip(RoundedCornerShape(10.dp))
+      .clip(RoundedCornerShape(14.dp))
       .clickable(
         interactionSource = remember { MutableInteractionSource() },
         indication = ripple(bounded = true, color = MistColors.PureWhite),
@@ -233,19 +252,29 @@ private fun QuickActionRow(
           onClick()
         }
       )
-      .padding(horizontal = 18.dp, vertical = 10.dp)
+      .padding(horizontal = 10.dp, vertical = 8.dp)
       .testTag(testTag)
   ) {
-    Icon(
-      imageVector = icon,
-      contentDescription = null,
-      tint = MistColors.OffWhite.copy(alpha = 0.85f),
-      modifier = Modifier.size(19.dp)
-    )
-    Spacer(modifier = Modifier.width(14.dp))
+    Box(
+      contentAlignment = Alignment.Center,
+      modifier = Modifier
+        .size(32.dp)
+        .clip(IconWellShape)
+        .background(Color(0x16FFFFFF))
+        .border(0.6.dp, Color(0x20FFFFFF), IconWellShape)
+    ) {
+      Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = MistColors.OffWhite.copy(alpha = 0.92f),
+        modifier = Modifier.size(17.dp)
+      )
+    }
+    Spacer(modifier = Modifier.width(12.dp))
     Text(
       text = label,
       fontFamily = FunctionalSansFontFamily,
+      fontWeight = FontWeight.Normal,
       fontSize = 14.sp,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
@@ -254,16 +283,29 @@ private fun QuickActionRow(
     )
     if (badge != null) {
       Spacer(modifier = Modifier.width(8.dp))
-      Text(
-        text = badge,
-        fontFamily = FunctionalSansFontFamily,
-        fontSize = 11.sp,
-        maxLines = 1,
-        softWrap = false,
-        overflow = TextOverflow.Ellipsis,
-        color = MistColors.MistGrey.copy(alpha = 0.78f),
-        modifier = Modifier.widthIn(max = 108.dp)
-      )
+      Box(
+        modifier = Modifier
+          .clip(BadgePillShape)
+          .background(if (badgeHighlighted) Color(0x28FFFFFF) else Color(0x14FFFFFF))
+          .border(
+            width = 0.6.dp,
+            color = if (badgeHighlighted) Color(0x40FFFFFF) else Color(0x20FFFFFF),
+            shape = BadgePillShape
+          )
+          .padding(horizontal = 8.dp, vertical = 3.dp)
+      ) {
+        Text(
+          text = badge,
+          fontFamily = FunctionalSansFontFamily,
+          fontWeight = FontWeight.Medium,
+          fontSize = 11.sp,
+          maxLines = 1,
+          softWrap = false,
+          overflow = TextOverflow.Ellipsis,
+          color = if (badgeHighlighted) MistColors.PureWhite else MistColors.MistGrey,
+          modifier = Modifier.widthIn(max = 104.dp)
+        )
+      }
     }
   }
 }

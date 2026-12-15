@@ -101,6 +101,16 @@ class DeviceCompatibilityAndPerformanceRobolectricTest {
     )
     assertNotNull("Expected pre-baked home wallpaper bitmap", processed.homeBitmap)
     assertNotNull("Expected pre-baked frosted drawer bitmap", processed.drawerBlurredBitmap)
+    assertEquals(
+      "Home wallpaper must be full 32-bit ARGB_8888 to prevent RGB_565 green/magenta banding strips",
+      androidx.compose.ui.graphics.ImageBitmapConfig.Argb8888,
+      processed.homeBitmap?.config
+    )
+    assertEquals(
+      "Blurred drawer wallpaper must be full 32-bit ARGB_8888 to prevent dark contour banding strips",
+      androidx.compose.ui.graphics.ImageBitmapConfig.Argb8888,
+      processed.drawerBlurredBitmap?.config
+    )
 
     val syncUri = processor.exportActiveWallpaperForSystemSync(
       customPath = null,

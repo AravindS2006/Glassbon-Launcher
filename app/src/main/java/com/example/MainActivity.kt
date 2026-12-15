@@ -1,16 +1,19 @@
 package com.example
 
 import android.content.Intent
+import android.graphics.PixelFormat
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.platform.DefaultLauncherHelper
 import com.example.ui.LauncherRoot
 import com.example.ui.LauncherViewModel
@@ -57,13 +60,26 @@ class MainActivity : ComponentActivity() {
       ),
       navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
     )
-    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+    // Guarantee 32-bit RGBA_8888 surface output so OLED gradients never suffer 16-bit banding strips
+    window.setFormat(PixelFormat.RGBA_8888)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
       window.isNavigationBarContrastEnforced = false
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      window.attributes = window.attributes.apply {
+        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+      }
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      window.attributes = window.attributes.apply {
+        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+      }
     }
 
     setContent {
       MistLauncherTheme {
-        val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+        // Keep the lightweight StateFlow collector attached across onStop/onStart (Compose automatically
+        // pauses frame scheduling while stopped) so Recents transitions never tear down & re-subscribe UI state.
+        val uiState by viewModel.uiState.collectAsState()
         LauncherRoot(
           uiState = uiState,
           iconCache = viewModel.iconCache,
@@ -90,6 +106,11 @@ class MainActivity : ComponentActivity() {
   override fun onResume() {
     super.onResume()
     syncDefaultLauncherLifecycle()
+  }
+
+  override fun onPause() {
+    super.onPause()
+    viewModel.onAppPause()
   }
 
   override fun onStop() {

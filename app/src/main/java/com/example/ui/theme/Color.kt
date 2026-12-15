@@ -30,8 +30,8 @@ object MistColors {
   val MediaCardFillBottom = Color(0x5A12141A)
   val MediaCardBorder = Color(0x4CFFFFFF)
 
-  val AlphabetBubbleFill = Color(0xD623262F)
-  val FrostedPanelSurface = Color(0xD215171D)
-  val FrostedPanelBorder = Color(0x42FFFFFF)
-  val HairlineDivider = Color(0x24FFFFFF)
+  val AlphabetBubbleFill = Color(0xE01A1B1F)
+  val FrostedPanelSurface = Color(0xEE111215)
+  val FrostedPanelBorder = Color(0x2EFFFFFF)
+  val HairlineDivider = Color(0x1EFFFFFF)
 }

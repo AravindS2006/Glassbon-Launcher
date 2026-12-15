@@ -199,6 +199,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
   private val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
   private val systemBatterySaver = MutableStateFlow(readSystemBatterySaver())
   private val isForegroundFlow = MutableStateFlow(true)
+  private var lastStatusRefreshElapsedMs: Long = 0L
   private var batterySaverReceiverRegistered = false
   private val batterySaverReceiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
@@ -374,6 +375,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
   init {
     appRepository.startObserving()
+    // Keep Battery Saver receiver registered for the ViewModel lifetime (rare broadcast) so opening
+    // and closing Recent Apps never executes blocking AMS register/unregister Binder IPCs on UI thread.
+    registerBatterySaverReceiver()
 
     viewModelScope.launch {
       val (apps, prefs) = combine(appRepository.apps, preferencesRepository.preferences) { a, p ->
@@ -542,17 +546,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
   fun onAppStart() {
     isForegroundFlow.value = true
     appRepository.setForeground(true)
-    registerBatterySaverReceiver()
     // Package/locale receivers stay registered for the ViewModel's lifetime, so returning Home doesn't need a
     // full PackageManager re-query each time; this is only a slow safety net for events missed while frozen.
     appRepository.refreshIfNeeded(minIntervalMs = APP_LIST_SAFETY_REFRESH_MS)
-    refreshSystemStatus()
+  }
+
+  fun onAppPause() {
+    // Immediately cancel any background icon prewarming the moment Recents or another app opens
+    // so zero worker threads compete with SystemUI's Recents transition frames.
+    isForegroundFlow.value = false
   }
 
   fun onAppStop() {
     isForegroundFlow.value = false
     appRepository.setForeground(false)
-    unregisterBatterySaverReceiver()
   }
 
   fun onTrimMemory(level: Int) {
@@ -593,9 +600,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     runCatching { appContext.unregisterReceiver(batterySaverReceiver) }
   }
 
-  fun refreshSystemStatus(knownDefaultLauncher: Boolean? = null) {
+  fun refreshSystemStatus(knownDefaultLauncher: Boolean? = null, force: Boolean = false) {
+    val now = android.os.SystemClock.elapsedRealtime()
+    val currentDefault = transientState.value.isDefaultLauncher
+    if (!force &&
+      knownDefaultLauncher != null &&
+      knownDefaultLauncher == currentDefault &&
+      lastStatusRefreshElapsedMs > 0L &&
+      now - lastStatusRefreshElapsedMs < STATUS_REFRESH_COOLDOWN_MS
+    ) {
+      return
+    }
+    lastStatusRefreshElapsedMs = now
     // Offload AccessibilityManager + Settings.Secure + RoleManager Binder IPCs to Dispatchers.IO
-    // so resuming Home never stalls the UI thread.
+    // so resuming Home or returning from Recents never stalls the UI thread.
     viewModelScope.launch(Dispatchers.IO) {
       val isDefault = knownDefaultLauncher ?: DefaultLauncherHelper.isDefaultLauncher(appContext)
       val accessibilityEnabled = GlissLockAccessibilityService.isServiceEnabled(appContext)
@@ -1219,6 +1237,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
   private companion object {
     const val APP_LIST_SAFETY_REFRESH_MS = 5 * 60_000L
+    const val STATUS_REFRESH_COOLDOWN_MS = 2_000L
   }
 
   fun dismissOnboarding() {
