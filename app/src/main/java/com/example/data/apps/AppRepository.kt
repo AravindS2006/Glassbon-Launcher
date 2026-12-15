@@ -54,7 +54,7 @@ class AppRepository(
     }
 
     override fun onPackageChanged(packageName: String?, user: UserHandle?) {
-      onPackageMutation(packageName)
+      onPackageMutation(packageName, isMinorChange = true)
     }
 
     override fun onPackagesAvailable(packageNames: Array<out String>?, user: UserHandle?, replacing: Boolean) {
@@ -69,7 +69,8 @@ class AppRepository(
   private val packageReceiver = object : BroadcastReceiver() {
     override fun onReceive(ctx: Context?, intent: Intent?) {
       val pkg = intent?.data?.schemeSpecificPart
-      onPackageMutation(pkg)
+      val isMinor = intent?.action == Intent.ACTION_PACKAGE_CHANGED
+      onPackageMutation(pkg, isMinorChange = isMinor)
     }
   }
 
@@ -88,6 +89,7 @@ class AppRepository(
   private var registered = false
   private var refreshJob: kotlinx.coroutines.Job? = null
   private var lastRefreshElapsedMs: Long = 0L
+  private var lastMinorChangeElapsedMs: Long = 0L
 
   @Volatile
   private var isForeground: Boolean = true
@@ -95,11 +97,16 @@ class AppRepository(
   @Volatile
   private var pendingForegroundRefresh: Boolean = false
 
-  private fun onPackageMutation(packageName: String?) {
+  private fun onPackageMutation(packageName: String?, isMinorChange: Boolean = false) {
+    if (isMinorChange) {
+      // OEM Battery Saver / Play Services fire ACTION_PACKAGE_CHANGED frequently for internal component
+      // toggles; rate-limit so background churn never invalidates icons or triggers full scans on Home return.
+      val now = SystemClock.elapsedRealtime()
+      if (now - lastMinorChangeElapsedMs < 30_000L) return
+      lastMinorChangeElapsedMs = now
+    }
     onIconsInvalidated(packageName)
     if (!isForeground) {
-      // Zero background CPU / PackageManager IPC drain while user is in another app or screen is off;
-      // flushed immediately in a single coalesced pass when returning Home.
       pendingForegroundRefresh = true
       return
     }
@@ -135,10 +142,12 @@ class AppRepository(
           addAction(Intent.ACTION_USER_UNLOCKED)
         }
       }
-      // Duplicate callbacks from LauncherApps + packageReceiver are coalesced into a single pass
-      // by scheduleDebouncedRefresh() (and deferred completely while backgrounded).
-      ContextCompat.registerReceiver(context, packageReceiver, packageFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
-      ContextCompat.registerReceiver(context, systemStateReceiver, systemFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
+      runCatching {
+        ContextCompat.registerReceiver(context, packageReceiver, packageFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
+      }
+      runCatching {
+        ContextCompat.registerReceiver(context, systemStateReceiver, systemFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
+      }
     }
     refreshApps()
   }
@@ -260,12 +269,13 @@ class AppRepository(
       callerContext.startActivity(launchIntent)
       true
     } catch (primaryEx: ActivityNotFoundException) {
-      launchViaLauncherAppsOrRefresh(component, app.packageName, primaryEx)
+      launchViaFallbacks(component, app.packageName, callerContext, primaryEx)
     } catch (_: SecurityException) {
-      launchViaLauncherAppsOrRefresh(component, app.packageName, null)
+      launchViaFallbacks(component, app.packageName, callerContext, null)
     } catch (_: IllegalArgumentException) {
-      refreshApps()
-      false
+      launchViaFallbacks(component, app.packageName, callerContext, null)
+    } catch (_: Throwable) {
+      launchViaFallbacks(component, app.packageName, callerContext, null)
     }
     // Only arm the debounce after a successful launch so a failed attempt can be retried immediately.
     if (launched) {
@@ -275,29 +285,42 @@ class AppRepository(
     return launched
   }
 
-  private fun launchViaLauncherAppsOrRefresh(
+  private fun launchViaFallbacks(
     component: ComponentName,
     packageName: String,
+    callerContext: Context,
     primaryFailure: ActivityNotFoundException?
   ): Boolean {
-    return try {
-      val exists = launcherApps?.getActivityList(packageName, Process.myUserHandle())
+    // Fallback 1: Official LauncherApps API (handles activity-alias & OEM launcher restrictions cleanly)
+    val startedByLauncherApps = runCatching {
+      val lApps = launcherApps ?: return@runCatching false
+      val exists = lApps.getActivityList(packageName, Process.myUserHandle())
         ?.any { it.componentName == component } == true
       if (exists) {
-        launcherApps?.startMainActivity(component, Process.myUserHandle(), null, null)
+        lApps.startMainActivity(component, Process.myUserHandle(), null, null)
         true
       } else {
-        if (primaryFailure != null) refreshApps()
         false
       }
-    } catch (_: ActivityNotFoundException) {
+    }.getOrDefault(false)
+    if (startedByLauncherApps) return true
+
+    // Fallback 2: PackageManager default launch intent (recovers if an app updated its main activity class name)
+    val startedByPackage = runCatching {
+      val fallbackIntent = context.packageManager.getLaunchIntentForPackage(packageName)?.apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+      } ?: return@runCatching false
+      callerContext.startActivity(fallbackIntent)
+      true
+    }.getOrDefault(false)
+    if (startedByPackage) {
       refreshApps()
-      false
-    } catch (_: SecurityException) {
-      false
-    } catch (_: IllegalArgumentException) {
-      refreshApps()
-      false
+      return true
     }
+
+    if (primaryFailure != null) {
+      refreshApps()
+    }
+    return false
   }
 }

@@ -66,8 +66,10 @@ fun rememberSystemClockSnapshot(): ClockSnapshot {
     var receiverRegistered = false
     fun registerTickReceiver() {
       if (!receiverRegistered) {
-        receiverRegistered = true
-        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        val registeredOk = runCatching {
+          ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        }.isSuccess
+        receiverRegistered = registeredOk
       }
     }
     fun unregisterTickReceiver() {

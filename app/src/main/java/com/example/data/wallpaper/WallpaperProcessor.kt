@@ -102,8 +102,7 @@ class WallpaperProcessor(private val context: Context) {
     } else {
       val blurRadius = (5 + (blurIntensity * 13f)).toInt().coerceIn(4, 18)
       createBlurredVariant(rawHome, blurRadius)?.also { bmp ->
-        bakeDrawerCrystalVeil(bmp)
-        bmp.prepareToDraw()
+        runCatching { bakeDrawerCrystalVeil(bmp) }
       }
     }
 
@@ -111,7 +110,6 @@ class WallpaperProcessor(private val context: Context) {
     // so Home renders in 1 single opaque GPU pass with zero extra full-screen scrim overdraw.
     val processedHome = bakeHomeAtmosphericScrim(rawHome).also { bmp ->
       if (bmp !== rawHome) rawHome.recycle()
-      bmp.prepareToDraw()
     }
 
     val result = ProcessedWallpaper(
@@ -145,7 +143,12 @@ class WallpaperProcessor(private val context: Context) {
     val exportBitmap = if (rendered.isMutable) {
       rendered
     } else {
-      rendered.copy(Bitmap.Config.RGB_565, true).also { rendered.recycle() }
+      runCatching { rendered.copy(Bitmap.Config.RGB_565, true) }.getOrNull()?.also {
+        rendered.recycle()
+      } ?: run {
+        rendered.recycle()
+        return@withContext null
+      }
     }
 
     try {
@@ -263,7 +266,7 @@ class WallpaperProcessor(private val context: Context) {
     val target = if (source.isMutable && source.config == Bitmap.Config.RGB_565) {
       source
     } else {
-      source.copy(Bitmap.Config.RGB_565, true)
+      runCatching { source.copy(Bitmap.Config.RGB_565, true) }.getOrNull() ?: return source
     }
     val w = target.width.toFloat()
     val h = target.height.toFloat()

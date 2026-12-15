@@ -92,13 +92,6 @@ class MainActivity : ComponentActivity() {
     syncDefaultLauncherLifecycle()
   }
 
-  override fun onWindowFocusChanged(hasFocus: Boolean) {
-    super.onWindowFocusChanged(hasFocus)
-    if (hasFocus) {
-      syncDefaultLauncherLifecycle()
-    }
-  }
-
   override fun onStop() {
     super.onStop()
     viewModel.onAppStop()
@@ -133,7 +126,7 @@ class MainActivity : ComponentActivity() {
 
   private fun syncDefaultLauncherLifecycle() {
     val isDefaultNow = DefaultLauncherHelper.isDefaultLauncher(this)
-    viewModel.refreshSystemStatus()
+    viewModel.refreshSystemStatus(knownDefaultLauncher = isDefaultNow)
 
     if (isDefaultNow) {
       wasDefaultLauncher = true
@@ -141,12 +134,12 @@ class MainActivity : ComponentActivity() {
       return
     }
 
-    // Gliss previously held the default Home role and the user just switched to another Home screen:
-    // collapse overlays and evict the old Home task so Gliss never lingers behind Settings, in Recents,
-    // or across device restarts.
+    // Only evict our Home task when ANOTHER launcher is strictly confirmed as the system's active
+    // default Home. Never kill Gliss on transient OEM/RoleManager/Battery-Saver states where no
+    // other launcher has replaced Gliss, which previously caused the stock OEM Home screen to open.
     if (wasDefaultLauncher || awaitingHomeSwitchResult) {
       val switchedToAnotherLauncher = DefaultLauncherHelper.hasOtherDefaultLauncher(this)
-      if (wasDefaultLauncher || switchedToAnotherLauncher) {
+      if (switchedToAnotherLauncher) {
         wasDefaultLauncher = false
         awaitingHomeSwitchResult = false
         viewModel.onHomeIntentReceived()

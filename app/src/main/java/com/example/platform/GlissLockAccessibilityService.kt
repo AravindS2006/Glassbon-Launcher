@@ -24,6 +24,16 @@ class GlissLockAccessibilityService : AccessibilityService() {
   override fun onServiceConnected() {
     super.onServiceConnected()
     instanceRef = WeakReference(this)
+    // Explicitly enforce zero accessibility event subscriptions and scope packageNames to Gliss
+    // so AccessibilityManagerService never dispatches cross-app events or wakes this process in background.
+    runCatching {
+      val info = serviceInfo ?: AccessibilityServiceInfo()
+      info.eventTypes = 0
+      info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
+      info.notificationTimeout = 100
+      info.packageNames = arrayOf(packageName)
+      serviceInfo = info
+    }
   }
 
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {

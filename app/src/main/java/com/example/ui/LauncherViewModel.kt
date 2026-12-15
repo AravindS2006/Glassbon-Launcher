@@ -132,6 +132,14 @@ data class LauncherUiState(
   val statusMessage: String? = null
 )
 
+private data class AppListPrefsSlice(
+  val hiddenKeys: Set<String>,
+  val favoriteKeys: List<String>,
+  val recentKeys: List<String>,
+  val homeShortcutLimit: Int,
+  val lockAppComponentKey: String?
+)
+
 private data class DerivedAppsBundle(
   val loading: Boolean,
   val allApps: List<AppInfo>,
@@ -144,8 +152,7 @@ private data class DerivedAppsBundle(
   val homeShortcutApps: List<AppInfo>,
   val hiddenApps: List<AppInfo>,
   val linkedLockApp: AppInfo?,
-  val suggestedLockApps: List<AppInfo>,
-  val prefs: LauncherPreferences
+  val suggestedLockApps: List<AppInfo>
 )
 
 private data class TransientUiState(
@@ -221,11 +228,24 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
   )
   val drawerContinuousScrubEvents: SharedFlow<Float> = _drawerContinuousScrubEvents.asSharedFlow()
 
-  // Heavy grouping, row flattening & filtering run on Dispatchers.Default ONLY when apps or preferences change
+  // Heavy grouping, row flattening & filtering run on Dispatchers.Default ONLY when apps or app-list prefs change
+  // (appearance sliders, Battery Saver toggles, clock/haptic settings never trigger a full drawer row rebuild).
+  private val appListPrefsSlice = effectivePreferences
+    .map { prefs ->
+      AppListPrefsSlice(
+        hiddenKeys = prefs.hiddenKeys,
+        favoriteKeys = prefs.favoriteKeys,
+        recentKeys = prefs.recentKeys,
+        homeShortcutLimit = prefs.homeShortcutLimit,
+        lockAppComponentKey = prefs.lockAppComponentKey
+      )
+    }
+    .distinctUntilChanged()
+
   private val derivedAppsFlow = combine(
     appRepository.apps,
     appRepository.isLoading,
-    effectivePreferences,
+    appListPrefsSlice,
     userManuallyUnlinkedLockApp
   ) { allApps, loading, prefs, manuallyUnlinked ->
     val appByKey = allApps.associateBy { it.componentKey }
@@ -299,16 +319,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
       homeShortcutApps = homeShortcutApps,
       hiddenApps = hiddenApps,
       linkedLockApp = linkedLockApp,
-      suggestedLockApps = suggestedLockApps,
-      prefs = prefs
+      suggestedLockApps = suggestedLockApps
     )
   }.flowOn(Dispatchers.Default)
 
   val uiState: StateFlow<LauncherUiState> = combine(
     derivedAppsFlow,
+    effectivePreferences,
     wallpaperState,
     transientState
-  ) { derived, wallpaper, transient ->
+  ) { derived, prefs, wallpaper, transient ->
     val searchResults = if (transient.isSearchActive) {
       AppIndexHelper.filterApps(derived.visibleApps, transient.searchQuery)
     } else {
@@ -342,13 +362,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
       isAccessibilityLockEnabled = transient.isAccessibilityLockEnabled,
       linkedLockApp = derived.linkedLockApp,
       suggestedLockApps = derived.suggestedLockApps,
-      preferences = derived.prefs,
+      preferences = prefs,
       wallpaper = wallpaper,
       statusMessage = transient.statusMessage
     )
   }.stateIn(
     scope = viewModelScope,
-    started = SharingStarted.WhileSubscribed(5_000L),
+    started = SharingStarted.Eagerly,
     initialValue = LauncherUiState()
   )
 
@@ -441,38 +461,36 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
       }
     }
 
-    // Foreground-only, battery-smart icon prewarm in Ultra-Smooth mode:
+    // Foreground-only, featherlight icon prewarm in Ultra-Smooth mode:
     // - Never runs while user is in another app or screen is off (cancelled immediately on onAppStop).
-    // - Delays briefly after Home launch so first-frame rendering has zero CPU contention.
-    // - Prioritizes Home shortcuts + Recent apps + first visible drawer screens (capped at 56 icons).
+    // - Decoupled from recentApps so launching an app never restarts prewarming.
+    // - Delays 1.2s after Home launch and caps at 28 icons on a 2-thread IO pool so it never slows the phone.
     viewModelScope.launch {
       combine(
-        derivedAppsFlow.map { Triple(it.homeShortcutApps, it.recentApps, it.visibleApps) }.distinctUntilChanged(),
+        derivedAppsFlow.map { it.homeShortcutApps to it.visibleApps }.distinctUntilChanged(),
         effectivePreferences
           .map { it.iconStyle to it.isPowerSaver }
           .distinctUntilChanged(),
         isForegroundFlow
-      ) { (homeApps, recentApps, visibleApps), (style, powerSaver), foreground ->
-        PrewarmInput(homeApps, recentApps, visibleApps, style, powerSaver, foreground)
+      ) { (homeApps, visibleApps), (style, powerSaver), foreground ->
+        PrewarmInput(homeApps, visibleApps, style, powerSaver, foreground)
       }.collectLatest { input ->
         iconCache.setLowMemoryCap(input.powerSaver)
         if (!input.foreground || input.powerSaver || input.visibleApps.isEmpty()) return@collectLatest
-        kotlinx.coroutines.delay(550L)
-        val prioritized = LinkedHashMap<String, AppInfo>(64)
+        kotlinx.coroutines.delay(1_200L)
+        val prioritized = LinkedHashMap<String, AppInfo>(32)
         for (app in input.homeApps) prioritized[app.componentKey] = app
-        for (app in input.recentApps) prioritized[app.componentKey] = app
         for (app in input.visibleApps) {
-          if (prioritized.size >= 56) break
+          if (prioritized.size >= 28) break
           prioritized[app.componentKey] = app
         }
-        iconCache.prewarm(prioritized.values.toList(), input.style, maxCount = 56)
+        iconCache.prewarm(prioritized.values.toList(), input.style, maxCount = 28)
       }
     }
   }
 
   private data class PrewarmInput(
     val homeApps: List<AppInfo>,
-    val recentApps: List<AppInfo>,
     val visibleApps: List<AppInfo>,
     val style: IconStyle,
     val powerSaver: Boolean,
@@ -558,13 +576,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
   private fun registerBatterySaverReceiver() {
     systemBatterySaver.value = readSystemBatterySaver()
     if (batterySaverReceiverRegistered) return
-    batterySaverReceiverRegistered = true
-    ContextCompat.registerReceiver(
-      appContext,
-      batterySaverReceiver,
-      IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
-      ContextCompat.RECEIVER_NOT_EXPORTED
-    )
+    val ok = runCatching {
+      ContextCompat.registerReceiver(
+        appContext,
+        batterySaverReceiver,
+        IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+        ContextCompat.RECEIVER_NOT_EXPORTED
+      )
+    }.isSuccess
+    batterySaverReceiverRegistered = ok
   }
 
   private fun unregisterBatterySaverReceiver() {
@@ -573,16 +593,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     runCatching { appContext.unregisterReceiver(batterySaverReceiver) }
   }
 
-  fun refreshSystemStatus() {
-    val accessibilityEnabled = GlissLockAccessibilityService.isServiceEnabled(appContext)
-    transientState.update {
-      it.copy(
-        isDefaultLauncher = DefaultLauncherHelper.isDefaultLauncher(appContext),
-        isAccessibilityLockEnabled = accessibilityEnabled
-      )
-    }
-    if (accessibilityEnabled) {
-      viewModelScope.launch {
+  fun refreshSystemStatus(knownDefaultLauncher: Boolean? = null) {
+    // Offload AccessibilityManager + Settings.Secure + RoleManager Binder IPCs to Dispatchers.IO
+    // so resuming Home never stalls the UI thread.
+    viewModelScope.launch(Dispatchers.IO) {
+      val isDefault = knownDefaultLauncher ?: DefaultLauncherHelper.isDefaultLauncher(appContext)
+      val accessibilityEnabled = GlissLockAccessibilityService.isServiceEnabled(appContext)
+      val current = transientState.value
+      if (current.isDefaultLauncher != isDefault || current.isAccessibilityLockEnabled != accessibilityEnabled) {
+        transientState.update {
+          it.copy(
+            isDefaultLauncher = isDefault,
+            isAccessibilityLockEnabled = accessibilityEnabled
+          )
+        }
+      }
+      if (accessibilityEnabled) {
         if (preferencesRepository.preferences.first().accessibilityLockDeclined) {
           preferencesRepository.setAccessibilityLockDeclined(false)
         }
@@ -992,7 +1018,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
   fun launchApp(app: AppInfo, context: Context = appContext) {
     val launched = appRepository.launchApp(app, context)
     if (launched) {
-      viewModelScope.launch {
+      // Defer DataStore persistence slightly on IO so disk I/O & state rebuild never contend
+      // with Android's foreground app launch transition.
+      viewModelScope.launch(Dispatchers.IO) {
+        kotlinx.coroutines.delay(550L)
         preferencesRepository.recordRecentLaunch(app.componentKey)
       }
     } else {

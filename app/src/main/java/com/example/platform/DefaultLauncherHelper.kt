@@ -20,9 +20,9 @@ object DefaultLauncherHelper {
         }
       }.getOrNull()
       if (held != null) {
-        if (!held) return false
-        val resolved = resolveDefaultHomePackage(context)
-        return resolved == null || resolved == context.packageName
+        // RoleManager is the authoritative source of truth on Android 10+; never let a transient
+        // OEM PackageManager.resolveActivity() quirk falsely mark Gliss as non-default and evict Home.
+        return held
       }
     }
     return resolveDefaultHomePackage(context) == context.packageName

@@ -42,11 +42,13 @@ object LockScreenAppHelper {
     return allApps.firstOrNull { it.componentKey == linkedComponentKey }
   }
 
+  private val WHITESPACE_REGEX = Regex("\\s+")
+
   fun scoreCandidate(app: AppInfo): Int {
     val pkg = app.packageName.lowercase()
     if (pkg in excludedPackages) return 0
 
-    val normalizedLabel = app.label.trim().lowercase().replace(Regex("\\s+"), " ")
+    val normalizedLabel = app.label.trim().lowercase().replace(WHITESPACE_REGEX, " ")
     if (pkg in knownLockPackages) return 100
     if (normalizedLabel in exactLockLabels) return 95
     if (

@@ -138,4 +138,65 @@ class DefaultLauncherLifecycleRobolectricTest {
       controller.get().isFinishing
     )
   }
+
+  @Test
+  fun `holding ROLE_HOME stays active even when PackageManager transiently resolves OEM launcher`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val roleManager = context.getSystemService(RoleManager::class.java)
+    @Suppress("DEPRECATION")
+    shadowOf(roleManager).addHeldRole(RoleManager.ROLE_HOME)
+    // Simulate OEM PackageManager transiently reporting stock launcher while ROLE_HOME is held by Gliss
+    setResolvedDefaultHome(context, "com.oem.systemlauncher")
+
+    assertTrue(
+      "RoleManager.isRoleHeld(ROLE_HOME) must be authoritative on Android 10+",
+      DefaultLauncherHelper.isDefaultLauncher(context)
+    )
+
+    val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+      addCategory(Intent.CATEGORY_HOME)
+    }
+    val controller = Robolectric.buildActivity(MainActivity::class.java, homeIntent)
+      .create()
+      .start()
+      .resume()
+    assertFalse(
+      "Gliss must NOT self-finish and bounce to OEM Home while holding ROLE_HOME",
+      controller.get().isFinishing
+    )
+    controller.pause().stop().destroy()
+  }
+
+  @Test
+  fun `transient RoleManager glitch without another confirmed default launcher never finishes Gliss`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val roleManager = context.getSystemService(RoleManager::class.java)
+    @Suppress("DEPRECATION")
+    shadowOf(roleManager).addHeldRole(RoleManager.ROLE_HOME)
+    setResolvedDefaultHome(context, context.packageName, MainActivity::class.java.name)
+
+    val controller = Robolectric.buildActivity(MainActivity::class.java)
+      .create()
+      .start()
+      .resume()
+    assertFalse(controller.get().isFinishing)
+
+    // Simulate transient RoleManager drop with NO confirmed alternative default launcher
+    controller.pause()
+    @Suppress("DEPRECATION")
+    shadowOf(roleManager).removeHeldRole(RoleManager.ROLE_HOME)
+    val shadowPm = shadowOf(context.packageManager)
+    val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+      addCategory(Intent.CATEGORY_HOME)
+    }
+    shadowPm.setResolveInfosForIntent(homeIntent, emptyList())
+    assertFalse(DefaultLauncherHelper.hasOtherDefaultLauncher(context))
+
+    controller.resume()
+    assertFalse(
+      "Gliss must never self-finish unless another launcher is explicitly confirmed as default Home",
+      controller.get().isFinishing
+    )
+    controller.pause().stop().destroy()
+  }
 }

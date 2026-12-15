@@ -631,6 +631,10 @@ fun AppDrawerScreen(
         val clampedTarget = target.coerceIn(0f, maxRow)
 
         if (effectiveReducedMotion) {
+          if (uiState.drawerRows.isEmpty()) {
+            targetContinuousRowState.floatValue = -1f
+            return@collectLatest
+          }
           smoothedRow = clampedTarget
           val sectionKey = targetScrubSectionState.value
           if (sectionKey != null) {
@@ -645,11 +649,13 @@ fun AppDrawerScreen(
         }
 
         var lastFrameNanos = 0L
-        while (smoothedRow < 0f || abs(clampedTarget - smoothedRow) > 0.008f) {
+        while (uiState.drawerRows.isNotEmpty() && (smoothedRow < 0f || abs(clampedTarget - smoothedRow) > 0.008f)) {
           var pendingScroll: Pair<Int, Int>? = null
           withFrameNanos { frameNanos ->
+            val lastIdx = uiState.drawerRows.lastIndex
+            if (lastIdx < 0) return@withFrameNanos
             if (smoothedRow < 0f) {
-              val curIdx = listState.firstVisibleItemIndex.coerceIn(0, uiState.drawerRows.lastIndex)
+              val curIdx = listState.firstVisibleItemIndex.coerceIn(0, lastIdx)
               val curH = measuredRowHeightPx(curIdx).coerceAtLeast(1f)
               smoothedRow = (curIdx + (listState.firstVisibleItemScrollOffset / curH)).coerceIn(0f, maxRow)
             }
@@ -669,12 +675,14 @@ fun AppDrawerScreen(
             }
             lastFrameNanos = frameNanos
 
-            val itemIndex = smoothedRow.toInt().coerceIn(0, uiState.drawerRows.lastIndex)
+            val itemIndex = smoothedRow.toInt().coerceIn(0, lastIdx)
             val offsetPx = ((smoothedRow - itemIndex) * measuredRowHeightPx(itemIndex)).roundToInt().coerceAtLeast(0)
             pendingScroll = itemIndex to offsetPx
           }
           pendingScroll?.let { (itemIndex, offsetPx) ->
-            listState.scrollToItem(itemIndex, offsetPx)
+            if (itemIndex in uiState.drawerRows.indices) {
+              listState.scrollToItem(itemIndex, offsetPx)
+            }
           }
         }
         targetScrubSectionState.value?.let { settledKey ->
