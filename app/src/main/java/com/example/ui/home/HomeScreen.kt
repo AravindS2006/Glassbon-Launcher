@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -45,19 +46,30 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -91,6 +103,8 @@ fun HomeScreen(
   drawerProgressProvider: () -> Float,
   activeHomeScrubSide: AlphabetRailSide? = null,
   onScrubToDrawerSection: (String, AlphabetRailSide) -> Unit,
+  onOpenDrawer: () -> Unit = {},
+  onSwipeUpPullChanged: (Float) -> Unit = {},
   onScrubPullChanged: (Float) -> Unit = {},
   onContinuousScrub: ((Float) -> Unit)? = null,
   onScrubDragEnd: () -> Unit,
@@ -108,15 +122,113 @@ fun HomeScreen(
 ) {
   val prefs = uiState.preferences
   val haptics = LocalMistHaptics.current
+  val density = LocalDensity.current
   val homeRailController = rememberAlphabetRailController()
 
   val availableSections = remember(uiState.sections) {
     uiState.sections.map { it.header }.toSet()
   }
 
+  val currentSwipeUpEnabled by rememberUpdatedState(prefs.swipeUpOpensDrawer)
+  val currentHapticsEnabled by rememberUpdatedState(prefs.hapticFeedback)
+  val currentOnOpenDrawer by rememberUpdatedState(onOpenDrawer)
+  val currentOnSwipeUpPullChanged by rememberUpdatedState(onSwipeUpPullChanged)
+  val swipeTriggerPx = with(density) { 54.dp.toPx() }
+  val swipeFlingVelocityPx = with(density) { 420.dp.toPx() }
+  var swipeUpAccumulatedPx by remember { mutableFloatStateOf(0f) }
+
+  fun updateSwipePull(nextPx: Float) {
+    val clamped = nextPx.coerceIn(0f, swipeTriggerPx * 2.2f)
+    swipeUpAccumulatedPx = clamped
+    currentOnSwipeUpPullChanged((clamped / swipeTriggerPx).coerceIn(0f, 1f))
+  }
+
+  fun finishSwipeUp(velocityY: Float) {
+    val triggered = currentSwipeUpEnabled && (
+      swipeUpAccumulatedPx >= swipeTriggerPx ||
+        (swipeUpAccumulatedPx >= swipeTriggerPx * 0.28f && velocityY <= -swipeFlingVelocityPx)
+      )
+    swipeUpAccumulatedPx = 0f
+    currentOnSwipeUpPullChanged(0f)
+    if (triggered) {
+      if (currentHapticsEnabled) {
+        haptics.trigger(MistHapticEvent.CONFIRM)
+      }
+      currentOnOpenDrawer()
+    }
+  }
+
+  val homeSwipeNestedScroll = remember(swipeTriggerPx, swipeFlingVelocityPx) {
+    object : NestedScrollConnection {
+      override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        if (!currentSwipeUpEnabled || source != NestedScrollSource.UserInput) return Offset.Zero
+        if (swipeUpAccumulatedPx > 0f && available.y > 0f) {
+          val prev = swipeUpAccumulatedPx
+          val next = (prev - available.y).coerceAtLeast(0f)
+          updateSwipePull(next)
+          return Offset(0f, prev - next)
+        }
+        return Offset.Zero
+      }
+
+      override fun onPostScroll(
+        consumed: Offset,
+        available: Offset,
+        source: NestedScrollSource
+      ): Offset {
+        if (!currentSwipeUpEnabled || source != NestedScrollSource.UserInput) return Offset.Zero
+        if (available.y < 0f) {
+          updateSwipePull(swipeUpAccumulatedPx - available.y)
+          return Offset(0f, available.y)
+        }
+        return Offset.Zero
+      }
+
+      override suspend fun onPreFling(available: Velocity): Velocity {
+        if (swipeUpAccumulatedPx > 0f) {
+          finishSwipeUp(available.y)
+          return available
+        }
+        return Velocity.Zero
+      }
+    }
+  }
+
+  val homeCanvasSwipeModifier = if (prefs.swipeUpOpensDrawer) {
+    Modifier
+      .nestedScroll(homeSwipeNestedScroll)
+      .pointerInput(swipeTriggerPx, swipeFlingVelocityPx) {
+        val velocityTracker = VelocityTracker()
+        detectVerticalDragGestures(
+          onDragStart = {
+            velocityTracker.resetTracking()
+            swipeUpAccumulatedPx = 0f
+            currentOnSwipeUpPullChanged(0f)
+          },
+          onVerticalDrag = { change, dragAmount ->
+            velocityTracker.addPosition(change.uptimeMillis, change.position)
+            if (dragAmount < 0f || swipeUpAccumulatedPx > 0f) {
+              updateSwipePull(swipeUpAccumulatedPx - dragAmount)
+              change.consume()
+            }
+          },
+          onDragEnd = {
+            finishSwipeUp(velocityTracker.calculateVelocity().y)
+          },
+          onDragCancel = {
+            swipeUpAccumulatedPx = 0f
+            currentOnSwipeUpPullChanged(0f)
+          }
+        )
+      }
+  } else {
+    Modifier
+  }
+
   Box(
     modifier = modifier
       .fillMaxSize()
+      .then(homeCanvasSwipeModifier)
       .testTag("home_screen")
       .windowInsetsPadding(WindowInsets.statusBars)
       .windowInsetsPadding(WindowInsets.navigationBars)

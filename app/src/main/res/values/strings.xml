@@ -35,6 +35,7 @@
     <string name="action_wallpaper_studio">Wallpaper</string>
     <string name="action_manage_favorites">Home Shortcuts</string>
     <string name="action_launcher_settings">Gliss Preferences</string>
+    <string name="action_preferences_badge">Customize</string>
     <string name="action_interactive_tour">Guided Feature Tour</string>
     <string name="action_system_settings">Device Settings</string>
     <string name="action_set_default_home">Default Home App</string>

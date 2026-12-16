@@ -93,6 +93,7 @@ fun SettingsScreen(
   onSetHomeShortcutLimit: (Int) -> Unit,
   onSetQuickActionMode: (QuickActionMode) -> Unit,
   onSetSwipeUpOpensDrawer: (Boolean) -> Unit,
+  onSetShowDrawerTopSearchBar: (Boolean) -> Unit,
   onSetSearchAutoFocus: (Boolean) -> Unit,
   onSetReducedMotion: (Boolean) -> Unit,
   onSetLowEffectsMode: (Boolean) -> Unit,
@@ -269,6 +270,18 @@ fun SettingsScreen(
             onCheckedChange = onSetShowAlphabetIndex
           )
           DividerLine()
+          TogglePreferenceRow(
+            title = "Drawer Top Search Bar",
+            subtitle = if (prefs.showDrawerTopSearchBar) {
+              "Show top search bar and bottom search button"
+            } else {
+              "Hidden — use the bottom-right search button only"
+            },
+            checked = prefs.showDrawerTopSearchBar,
+            testTag = "pref_drawer_top_search_bar",
+            onCheckedChange = onSetShowDrawerTopSearchBar
+          )
+          DividerLine()
           SegmentedPreferenceRow(
             title = "Alphabet Focus Blur",
             subtitle = when (prefs.alphabetFocusBlur) {
@@ -300,6 +313,22 @@ fun SettingsScreen(
             selected = prefs.homeShortcutLimit,
             label = { "$it" },
             onSelect = onSetHomeShortcutLimit
+          )
+          DividerLine()
+          SegmentedPreferenceRow(
+            title = "Open App Drawer",
+            subtitle = if (prefs.swipeUpOpensDrawer) {
+              "Swipe up anywhere on Home or slide the alphabet list to open"
+            } else {
+              "Slide or tap the alphabet list to open (swipe up disabled)"
+            },
+            options = listOf(false, true),
+            selected = prefs.swipeUpOpensDrawer,
+            label = { if (it) "Swipe Up & Slide" else "Alphabet Slide" },
+            optionTestTag = {
+              if (it) "pref_drawer_open_swipe_and_slide" else "pref_drawer_open_slide_only"
+            },
+            onSelect = onSetSwipeUpOpensDrawer
           )
           DividerLine()
           SegmentedPreferenceRow(
@@ -627,9 +656,11 @@ private fun TogglePreferenceRow(
   checked: Boolean,
   onCheckedChange: (Boolean) -> Unit,
   subtitle: String? = null,
-  enabled: Boolean = true
+  enabled: Boolean = true,
+  testTag: String? = null
 ) {
   val haptics = LocalMistHaptics.current
+  val tagModifier = if (testTag != null) Modifier.testTag(testTag) else Modifier
   Row(
     verticalAlignment = Alignment.CenterVertically,
     modifier = Modifier
@@ -645,6 +676,7 @@ private fun TogglePreferenceRow(
         }
       )
       .padding(horizontal = 16.dp, vertical = 10.dp)
+      .then(tagModifier)
   ) {
     Column(modifier = Modifier.weight(1f)) {
       Text(

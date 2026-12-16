@@ -1207,6 +1207,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     viewModelScope.launch { preferencesRepository.setSwipeUpOpensDrawer(enabled) }
   }
 
+  fun setShowDrawerTopSearchBar(visible: Boolean) {
+    viewModelScope.launch { preferencesRepository.setShowDrawerTopSearchBar(visible) }
+  }
+
   fun setSearchAutoFocusKeyboard(enabled: Boolean) {
     viewModelScope.launch { preferencesRepository.setSearchAutoFocusKeyboard(enabled) }
   }

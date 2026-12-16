@@ -120,6 +120,7 @@ fun LauncherRoot(
   val mistHaptics = rememberMistHaptics(enabled = prefs.hapticFeedback, profile = prefs.hapticProfile)
   var activeHomeScrubSide by remember { mutableStateOf<AlphabetRailSide?>(null) }
   val homeScrubPullRatio = remember { mutableFloatStateOf(0f) }
+  val homeSwipeUpRatio = remember { mutableFloatStateOf(0f) }
   val drawerPullFraction = remember { mutableFloatStateOf(0f) }
   val density = LocalDensity.current
   val drawerSlideTravelPx = with(density) { 112.dp.toPx() }
@@ -128,6 +129,7 @@ fun LauncherRoot(
     if (!uiState.isDrawerOpen || uiState.activeOverlay != LauncherOverlay.NONE) {
       activeHomeScrubSide = null
       homeScrubPullRatio.floatValue = 0f
+      homeSwipeUpRatio.floatValue = 0f
       drawerPullFraction.floatValue = 0f
     }
   }
@@ -194,6 +196,14 @@ fun LauncherRoot(
   val effectiveDrawerProgressProvider: () -> Float = remember(drawerProgressState, drawerPullFraction) {
     {
       (drawerProgressState.value * (1f - drawerPullFraction.floatValue * 0.62f)).coerceIn(0f, 1f)
+    }
+  }
+  val homeTransitionProgressProvider: () -> Float = remember(
+    effectiveDrawerProgressProvider,
+    homeSwipeUpRatio
+  ) {
+    {
+      maxOf(effectiveDrawerProgressProvider(), homeSwipeUpRatio.floatValue * 0.32f).coerceIn(0f, 1f)
     }
   }
 
@@ -320,7 +330,7 @@ fun LauncherRoot(
         uiState = uiState,
         clockSnapshot = clockSnapshot,
         iconCache = iconCache,
-        drawerProgressProvider = effectiveDrawerProgressProvider,
+        drawerProgressProvider = homeTransitionProgressProvider,
         activeHomeScrubSide = activeHomeScrubSide,
         onScrubToDrawerSection = { key, side ->
           activeHomeScrubSide = side
@@ -330,6 +340,8 @@ fun LauncherRoot(
             viewModel.openDrawer(withSearch = false, jumpToSection = key)
           }
         },
+        onOpenDrawer = { viewModel.openDrawer(withSearch = false) },
+        onSwipeUpPullChanged = { ratio -> homeSwipeUpRatio.floatValue = ratio },
         onScrubPullChanged = { pull ->
           homeScrubPullRatio.floatValue = pull
         },
@@ -376,6 +388,7 @@ fun LauncherRoot(
         onSetHomeShortcutLimit = viewModel::setHomeShortcutLimit,
         onSetQuickActionMode = viewModel::setQuickActionMode,
         onSetSwipeUpOpensDrawer = viewModel::setSwipeUpOpensDrawer,
+        onSetShowDrawerTopSearchBar = viewModel::setShowDrawerTopSearchBar,
         onSetSearchAutoFocus = viewModel::setSearchAutoFocusKeyboard,
         onSetReducedMotion = viewModel::setReducedMotion,
         onSetLowEffectsMode = viewModel::setLowEffectsMode,
@@ -462,7 +475,6 @@ fun LauncherRoot(
         onOpenWallpaper = { viewModel.openOverlay(LauncherOverlay.WALLPAPER_STUDIO) },
         onOpenFavorites = { viewModel.openOverlay(LauncherOverlay.FAVORITES_MANAGER) },
         onOpenPreferences = { viewModel.openOverlay(LauncherOverlay.SETTINGS) },
-        onStartWalkthrough = { viewModel.startWalkthrough() },
         onOpenDeviceSettings = { viewModel.openDeviceSettings() },
         onRequestDefaultHome = {
           viewModel.toggleQuickActions(false)

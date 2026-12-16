@@ -60,6 +60,7 @@ class PreferencesRepository(private val context: Context) {
     val ALPHABET_FOCUS_BLUR = stringPreferencesKey("alphabet_focus_blur")
     val HOME_ALPHABET_VISIBILITY = stringPreferencesKey("home_alphabet_visibility")
     val SWIPE_UP_OPENS_DRAWER = booleanPreferencesKey("swipe_up_opens_drawer")
+    val SHOW_DRAWER_TOP_SEARCH_BAR = booleanPreferencesKey("show_drawer_top_search_bar")
     val SEARCH_AUTO_FOCUS_KEYBOARD = booleanPreferencesKey("search_auto_focus_keyboard")
     val PERFORMANCE_PROFILE = stringPreferencesKey("performance_profile")
     val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
@@ -110,7 +111,8 @@ class PreferencesRepository(private val context: Context) {
         prefs[Keys.HOME_ALPHABET_VISIBILITY],
         HomeAlphabetVisibility.VISIBLE
       ).let { if (it == HomeAlphabetVisibility.OFF) HomeAlphabetVisibility.VISIBLE else it },
-      swipeUpOpensDrawer = false,
+      swipeUpOpensDrawer = prefs[Keys.SWIPE_UP_OPENS_DRAWER] ?: false,
+      showDrawerTopSearchBar = prefs[Keys.SHOW_DRAWER_TOP_SEARCH_BAR] ?: true,
       searchAutoFocusKeyboard = prefs[Keys.SEARCH_AUTO_FOCUS_KEYBOARD] ?: true,
       performanceProfile = parseEnum(prefs[Keys.PERFORMANCE_PROFILE], PerformanceProfile.ULTRA_SMOOTH),
       reducedMotion = prefs[Keys.REDUCED_MOTION] ?: false,
@@ -276,6 +278,10 @@ class PreferencesRepository(private val context: Context) {
 
   suspend fun setSwipeUpOpensDrawer(enabled: Boolean) {
     dataStore.edit { it[Keys.SWIPE_UP_OPENS_DRAWER] = enabled }
+  }
+
+  suspend fun setShowDrawerTopSearchBar(visible: Boolean) {
+    dataStore.edit { it[Keys.SHOW_DRAWER_TOP_SEARCH_BAR] = visible }
   }
 
   suspend fun setSearchAutoFocusKeyboard(enabled: Boolean) {

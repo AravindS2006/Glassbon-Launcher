@@ -270,7 +270,17 @@ class LauncherUiRobolectricTest {
     composeTestRule.onNodeWithTag("home_quick_actions_button").performTouchInput { longClick() }
     composeTestRule.waitForIdle()
 
-    composeTestRule.onNodeWithTag("qa_preferences").assertIsDisplayed().performClick()
+    // Gliss Preferences sits prominently at the very top of Quick Actions (above Lock Screen),
+    // and Guided Feature Tour is removed from Quick Actions.
+    val prefsTop = composeTestRule.onNodeWithTag("qa_preferences").assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+    val lockTop = composeTestRule.onNodeWithTag("qa_lock_screen").assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+    org.junit.Assert.assertTrue(
+      "Expected Gliss Preferences ($prefsTop) to be placed above Lock Screen ($lockTop) in Quick Actions",
+      prefsTop < lockTop
+    )
+    composeTestRule.onNodeWithTag("qa_walkthrough").assertDoesNotExist()
+
+    composeTestRule.onNodeWithTag("qa_preferences").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("settings_screen").assertIsDisplayed()
 
@@ -343,15 +353,84 @@ class LauncherUiRobolectricTest {
     composeTestRule.onNodeWithTag("walkthrough_overlay").assertDoesNotExist()
     composeTestRule.onNodeWithTag("home_screen").assertIsDisplayed()
 
-    // Replay tour anytime from Quick Actions -> Guided Feature Tour
+    // Quick Actions omits Guided Tour cleanly; replay tour anytime from Preferences -> Guide & Version
     composeTestRule.onNodeWithTag("home_quick_actions_button").performTouchInput { longClick() }
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("qa_walkthrough").assertIsDisplayed().performClick()
+    composeTestRule.onNodeWithTag("qa_walkthrough").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("qa_preferences").assertIsDisplayed().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("settings_walkthrough_row").performScrollTo().assertIsDisplayed().performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("walkthrough_overlay").assertIsDisplayed()
     composeTestRule.onNodeWithTag("walkthrough_skip_button").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("walkthrough_overlay").assertDoesNotExist()
+  }
+
+  @Test
+  fun `preferences toggles control drawer top search bar visibility and home swipe up to open drawer`() {
+    composeTestRule.waitForIdle()
+    val viewModel = androidx.lifecycle.ViewModelProvider(composeTestRule.activity)[com.example.ui.LauncherViewModel::class.java]
+
+    // Open Preferences from top of Quick Actions
+    composeTestRule.onNodeWithTag("home_quick_actions_button").performTouchInput { longClick() }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("qa_preferences").assertIsDisplayed().performClick()
+    composeTestRule.waitForIdle()
+
+    // 1. Disable top search bar in drawer (leaving bottom search button only)
+    composeTestRule.onNodeWithTag("pref_drawer_top_search_bar").performScrollTo().assertIsDisplayed().performClick()
+    waitUntilMainIdle { !viewModel.uiState.value.preferences.showDrawerTopSearchBar }
+
+    // 2. Enable Swipe Up & Slide for opening the drawer from Home
+    composeTestRule.onNodeWithTag("pref_drawer_open_swipe_and_slide").performScrollTo().assertIsDisplayed().performClick()
+    waitUntilMainIdle { viewModel.uiState.value.preferences.swipeUpOpensDrawer }
+
+    composeTestRule.onNodeWithTag("settings_back_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("home_screen").assertIsDisplayed()
+
+    // Swiping up on Home now opens the App Drawer smoothly
+    composeTestRule.onNodeWithTag("home_screen").performTouchInput {
+      val centerX = width / 2f
+      down(androidx.compose.ui.geometry.Offset(centerX, height * 0.72f))
+      moveBy(androidx.compose.ui.geometry.Offset(0f, -height * 0.35f))
+      advanceEventTime(20L)
+      up()
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("app_drawer_screen").assertIsDisplayed()
+
+    // Top search bar pill is hidden, while the bottom-right search button still opens Search
+    composeTestRule.onNodeWithTag("drawer_quick_search_pill", useUnmergedTree = true).assertDoesNotExist()
+    composeTestRule.onNodeWithTag("drawer_search_button").assertIsDisplayed().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("drawer_search_input").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("search_close_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("drawer_quick_search_pill", useUnmergedTree = true).assertDoesNotExist()
+
+    // Return Home and switch back to Alphabet Slide only -> swipe up on Home no longer opens drawer
+    composeTestRule.onNodeWithTag("drawer_close_handle").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("home_quick_actions_button").performTouchInput { longClick() }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("qa_preferences").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("pref_drawer_open_slide_only").performScrollTo().performClick()
+    waitUntilMainIdle { !viewModel.uiState.value.preferences.swipeUpOpensDrawer }
+    composeTestRule.onNodeWithTag("settings_back_button").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("home_screen").performTouchInput {
+      val centerX = width / 2f
+      down(androidx.compose.ui.geometry.Offset(centerX, height * 0.72f))
+      moveBy(androidx.compose.ui.geometry.Offset(0f, -height * 0.35f))
+      advanceEventTime(20L)
+      up()
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("app_drawer_screen").assertDoesNotExist()
   }
 
   /**

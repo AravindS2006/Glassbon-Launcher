@@ -79,6 +79,7 @@ data class LauncherPreferences(
   val alphabetFocusBlur: AlphabetFocusBlur = AlphabetFocusBlur.FROSTED,
   val homeAlphabetVisibility: HomeAlphabetVisibility = HomeAlphabetVisibility.VISIBLE,
   val swipeUpOpensDrawer: Boolean = false,
+  val showDrawerTopSearchBar: Boolean = true,
   val searchAutoFocusKeyboard: Boolean = true,
   val performanceProfile: PerformanceProfile = PerformanceProfile.ULTRA_SMOOTH,
   val reducedMotion: Boolean = false,

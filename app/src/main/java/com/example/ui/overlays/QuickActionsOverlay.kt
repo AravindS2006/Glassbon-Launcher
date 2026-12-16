@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Search
@@ -75,7 +74,6 @@ fun QuickActionsOverlay(
   onOpenWallpaper: () -> Unit,
   onOpenFavorites: () -> Unit,
   onOpenPreferences: () -> Unit,
-  onStartWalkthrough: () -> Unit,
   onOpenDeviceSettings: () -> Unit,
   onRequestDefaultHome: () -> Unit,
   onDismiss: () -> Unit
@@ -148,7 +146,18 @@ fun QuickActionsOverlay(
 
         HorizontalDivider(
           color = MistColors.HairlineDivider,
-          modifier = Modifier.padding(bottom = 4.dp)
+          modifier = Modifier.padding(bottom = 6.dp)
+        )
+
+        // Primary action placed at the very top with luminous emphasis so Preferences is impossible to miss
+        QuickActionRow(
+          icon = Icons.Outlined.Tune,
+          label = stringResource(R.string.action_launcher_settings),
+          badge = stringResource(R.string.action_preferences_badge),
+          badgeHighlighted = true,
+          rowFeatured = true,
+          testTag = "qa_preferences",
+          onClick = onOpenPreferences
         )
 
         val lockActive = linkedLockAppLabel != null || isAccessibilityLockEnabled
@@ -159,18 +168,6 @@ fun QuickActionsOverlay(
           badgeHighlighted = lockActive,
           testTag = "qa_lock_screen",
           onClick = onLockScreen
-        )
-        QuickActionRow(
-          icon = Icons.Outlined.Apps,
-          label = stringResource(R.string.action_app_library),
-          testTag = "qa_app_library",
-          onClick = onOpenLibrary
-        )
-        QuickActionRow(
-          icon = Icons.Outlined.Search,
-          label = stringResource(R.string.action_search_apps),
-          testTag = "qa_search_apps",
-          onClick = onOpenSearch
         )
         QuickActionRow(
           icon = Icons.Outlined.Image,
@@ -185,16 +182,16 @@ fun QuickActionsOverlay(
           onClick = onOpenFavorites
         )
         QuickActionRow(
-          icon = Icons.Outlined.Tune,
-          label = stringResource(R.string.action_launcher_settings),
-          testTag = "qa_preferences",
-          onClick = onOpenPreferences
+          icon = Icons.Outlined.Apps,
+          label = stringResource(R.string.action_app_library),
+          testTag = "qa_app_library",
+          onClick = onOpenLibrary
         )
         QuickActionRow(
-          icon = Icons.Outlined.Explore,
-          label = stringResource(R.string.action_interactive_tour),
-          testTag = "qa_walkthrough",
-          onClick = onStartWalkthrough
+          icon = Icons.Outlined.Search,
+          label = stringResource(R.string.action_search_apps),
+          testTag = "qa_search_apps",
+          onClick = onOpenSearch
         )
 
         HorizontalDivider(
@@ -223,6 +220,7 @@ fun QuickActionsOverlay(
   }
 }
 
+private val RowShape = RoundedCornerShape(14.dp)
 private val IconWellShape = RoundedCornerShape(10.dp)
 private val BadgePillShape = RoundedCornerShape(8.dp)
 
@@ -233,17 +231,20 @@ private fun QuickActionRow(
   testTag: String,
   onClick: () -> Unit,
   badge: String? = null,
-  badgeHighlighted: Boolean = false
+  badgeHighlighted: Boolean = false,
+  rowFeatured: Boolean = false
 ) {
   val haptics = LocalMistHaptics.current
+  val featuredBg = if (rowFeatured) Modifier.background(Color(0x16FFFFFF)).border(0.65.dp, Color(0x2EFFFFFF), RowShape) else Modifier
   Row(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.Start,
     modifier = Modifier
       .fillMaxWidth()
-      .padding(horizontal = 8.dp)
+      .padding(horizontal = 8.dp, vertical = if (rowFeatured) 2.dp else 0.dp)
       .heightIn(min = 48.dp)
-      .clip(RoundedCornerShape(14.dp))
+      .clip(RowShape)
+      .then(featuredBg)
       .clickable(
         interactionSource = remember { MutableInteractionSource() },
         indication = ripple(bounded = true, color = MistColors.PureWhite),
@@ -260,13 +261,13 @@ private fun QuickActionRow(
       modifier = Modifier
         .size(32.dp)
         .clip(IconWellShape)
-        .background(Color(0x16FFFFFF))
-        .border(0.6.dp, Color(0x20FFFFFF), IconWellShape)
+        .background(if (rowFeatured) Color(0x2EFFFFFF) else Color(0x16FFFFFF))
+        .border(0.6.dp, if (rowFeatured) Color(0x46FFFFFF) else Color(0x20FFFFFF), IconWellShape)
     ) {
       Icon(
         imageVector = icon,
         contentDescription = null,
-        tint = MistColors.OffWhite.copy(alpha = 0.92f),
+        tint = if (rowFeatured) MistColors.PureWhite else MistColors.OffWhite.copy(alpha = 0.92f),
         modifier = Modifier.size(17.dp)
       )
     }
@@ -274,11 +275,11 @@ private fun QuickActionRow(
     Text(
       text = label,
       fontFamily = FunctionalSansFontFamily,
-      fontWeight = FontWeight.Normal,
+      fontWeight = if (rowFeatured) FontWeight.SemiBold else FontWeight.Normal,
       fontSize = 14.sp,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
-      color = MistColors.OffWhite,
+      color = if (rowFeatured) MistColors.PureWhite else MistColors.OffWhite,
       modifier = Modifier.weight(1f)
     )
     if (badge != null) {

@@ -811,12 +811,14 @@ fun AppDrawerScreen(
               )
             }
 
-            DrawerQuickSearchPill(
-              appCount = uiState.visibleApps.size,
-              lowPowerMode = effectiveLowEffects,
-              hapticFeedback = prefs.hapticFeedback,
-              onClick = { onSearchActiveChange(true) }
-            )
+            if (prefs.showDrawerTopSearchBar) {
+              DrawerQuickSearchPill(
+                appCount = uiState.visibleApps.size,
+                lowPowerMode = effectiveLowEffects,
+                hapticFeedback = prefs.hapticFeedback,
+                onClick = { onSearchActiveChange(true) }
+              )
+            }
           }
         }
       }
