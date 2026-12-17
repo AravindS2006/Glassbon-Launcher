@@ -80,6 +80,7 @@ import com.example.data.apps.AppInfo
 import com.example.data.preferences.HomeAlphabetVisibility
 import com.example.data.preferences.QuickActionMode
 import com.example.data.preferences.TypographyStyle
+import com.example.platform.ActiveCallInfo
 import com.example.platform.ClockSnapshot
 import com.example.ui.LauncherUiState
 import com.example.ui.components.AlphabetRail
@@ -88,6 +89,7 @@ import com.example.ui.components.ClockView
 import com.example.ui.components.FloatingCircleButton
 import com.example.ui.components.GlassSurface
 import com.example.ui.components.LeftAlphabetEdgeSensor
+import com.example.ui.components.LiveCallBanner
 import com.example.ui.components.MistAppIcon
 import com.example.ui.components.rememberAlphabetRailController
 import com.example.ui.theme.FunctionalSansFontFamily
@@ -118,6 +120,9 @@ fun HomeScreen(
   onStartTour: () -> Unit,
   onDismissOnboarding: () -> Unit,
   onDismissQuickActionsHint: () -> Unit = {},
+  onOpenCall: (ActiveCallInfo) -> Unit = {},
+  onAnswerCall: (ActiveCallInfo) -> Unit = {},
+  onDeclineCall: (ActiveCallInfo) -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   val prefs = uiState.preferences
@@ -271,7 +276,17 @@ fun HomeScreen(
           }
         }
     ) {
-      Spacer(modifier = Modifier.height(20.dp))
+      LiveCallBanner(
+        activeCall = uiState.activeCall,
+        reducedMotion = prefs.effectiveReducedMotion,
+        lowPowerMode = prefs.effectiveLowEffects,
+        onOpenCall = onOpenCall,
+        onAnswerCall = onAnswerCall,
+        onDeclineCall = onDeclineCall,
+        modifier = Modifier.padding(top = 6.dp, bottom = 10.dp)
+      )
+
+      Spacer(modifier = Modifier.height(if (uiState.activeCall != null) 4.dp else 20.dp))
 
       ClockView(
         snapshot = clockSnapshot,

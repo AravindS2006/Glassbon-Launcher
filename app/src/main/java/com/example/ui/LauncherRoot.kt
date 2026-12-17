@@ -97,6 +97,8 @@ import com.example.ui.home.HomeScreen
 import com.example.ui.overlays.AppContextMenuDialog
 import com.example.ui.overlays.QuickActionsOverlay
 import com.example.ui.overlays.WalkthroughOverlay
+import com.example.ui.settings.CallBannerDisclosureDialog
+import com.example.ui.settings.CallCompatibilityDialog
 import com.example.ui.settings.FavoritesManagerScreen
 import com.example.ui.settings.HiddenAppsScreen
 import com.example.ui.settings.SettingsScreen
@@ -141,7 +143,9 @@ fun LauncherRoot(
     !uiState.showWalkthrough &&
     uiState.contextMenuApp == null &&
     !uiState.showLockAppPickerDialog &&
-    !uiState.showAccessibilityDisclosureDialog
+    !uiState.showAccessibilityDisclosureDialog &&
+    !uiState.showCallCompatibilityDialog &&
+    !uiState.showCallBannerDisclosureDialog
   BackHandler(enabled = isRestingOnHome) {
     // Deliberate calm no-op on Home screen
   }
@@ -152,6 +156,8 @@ fun LauncherRoot(
     uiState.contextMenuApp != null ||
     uiState.showLockAppPickerDialog ||
     uiState.showAccessibilityDisclosureDialog ||
+    uiState.showCallCompatibilityDialog ||
+    uiState.showCallBannerDisclosureDialog ||
     uiState.activeOverlay == LauncherOverlay.SETTINGS ||
     uiState.activeOverlay == LauncherOverlay.FAVORITES_MANAGER ||
     uiState.activeOverlay == LauncherOverlay.HIDDEN_APPS
@@ -310,6 +316,9 @@ fun LauncherRoot(
         onSearchActiveChange = { viewModel.setSearchActive(it) },
         onSearchQueryChange = { viewModel.updateSearchQuery(it) },
         onCloseDrawer = { viewModel.closeDrawer() },
+        onOpenCall = { viewModel.openCallFromBanner(it, context) },
+        onAnswerCall = { viewModel.answerCallFromBanner(it, context) },
+        onDeclineCall = { viewModel.declineCallFromBanner(it, context) },
         modifier = Modifier.graphicsLayer {
           val p = drawerProgressState.value
           alpha = (p * 1.38f).coerceIn(0f, 1f)
@@ -361,7 +370,10 @@ fun LauncherRoot(
         onRequestDefaultHome = onRequestDefaultHome,
         onStartTour = { viewModel.startWalkthrough() },
         onDismissOnboarding = { viewModel.dismissOnboarding() },
-        onDismissQuickActionsHint = { viewModel.dismissQuickActionsHint() }
+        onDismissQuickActionsHint = { viewModel.dismissQuickActionsHint() },
+        onOpenCall = { viewModel.openCallFromBanner(it, context) },
+        onAnswerCall = { viewModel.answerCallFromBanner(it, context) },
+        onDeclineCall = { viewModel.declineCallFromBanner(it, context) }
       )
     }
 
@@ -405,6 +417,7 @@ fun LauncherRoot(
         },
         onOpenLockScreenSettings = { viewModel.openLockScreenSettings(context) },
         onOpenSystemNavigationSettings = { viewModel.openSystemNavigationSettings(context) },
+        onOpenCallCompatibility = { viewModel.openCallCompatibilityDialog() },
         onRequestDefaultHome = onRequestDefaultHome,
         onStartWalkthrough = { viewModel.startWalkthrough() },
         onClose = { viewModel.closeOverlay() }
@@ -510,6 +523,33 @@ fun LauncherRoot(
         onAllow = { viewModel.acceptAccessibilityDisclosure(context) },
         onOpenAppInfo = { viewModel.openOwnAppInfo(context) },
         onDecline = { viewModel.declineAccessibilityDisclosure() }
+      )
+    }
+
+    // 6d. Phone & WhatsApp Call Pop-up Compatibility Troubleshooter
+    if (uiState.showCallCompatibilityDialog) {
+      CallCompatibilityDialog(
+        isCallListenerEnabled = uiState.isCallListenerEnabled,
+        liveCallBannerEnabled = prefs.liveCallBannerEnabled,
+        onSetLiveCallBannerEnabled = viewModel::setLiveCallBannerEnabled,
+        onRequestEnableCallListener = { viewModel.requestCallListenerSetup(context) },
+        onOpenNotificationSettings = { pkg ->
+          viewModel.openCallAppNotificationSettings(context, pkg)
+        },
+        onOpenFullScreenSettings = { pkg ->
+          viewModel.openCallAppFullScreenSettings(context, pkg)
+        },
+        onOpenAppInfo = { pkg -> viewModel.openPackageAppInfo(context, pkg) },
+        onDismiss = { viewModel.dismissCallCompatibilityDialog() }
+      )
+    }
+
+    // 6e. Google Play-compliant Prominent Disclosure for Gliss Live Call Banner
+    if (uiState.showCallBannerDisclosureDialog) {
+      CallBannerDisclosureDialog(
+        onAllow = { viewModel.acceptCallBannerDisclosure(context) },
+        onOpenAppInfo = { viewModel.openOwnAppInfo(context) },
+        onDecline = { viewModel.declineCallBannerDisclosure() }
       )
     }
 

@@ -70,6 +70,7 @@ class PreferencesRepository(private val context: Context) {
     val QUICK_ACTION_MODE = stringPreferencesKey("quick_action_mode")
     val LOCK_APP_COMPONENT_KEY = stringPreferencesKey("lock_app_component_key")
     val ACCESSIBILITY_LOCK_DECLINED = booleanPreferencesKey("accessibility_lock_declined")
+    val LIVE_CALL_BANNER_ENABLED = booleanPreferencesKey("live_call_banner_enabled")
     val ONBOARDING_DISMISSED = booleanPreferencesKey("onboarding_dismissed")
     val WALKTHROUGH_COMPLETED = booleanPreferencesKey("walkthrough_completed")
     val QUICK_ACTIONS_DISCOVERED = booleanPreferencesKey("quick_actions_discovered")
@@ -122,6 +123,7 @@ class PreferencesRepository(private val context: Context) {
       quickActionMode = parseEnum(prefs[Keys.QUICK_ACTION_MODE], QuickActionMode.LOCK_SCREEN),
       lockAppComponentKey = prefs[Keys.LOCK_APP_COMPONENT_KEY]?.takeIf { it.isNotBlank() },
       accessibilityLockDeclined = prefs[Keys.ACCESSIBILITY_LOCK_DECLINED] ?: false,
+      liveCallBannerEnabled = prefs[Keys.LIVE_CALL_BANNER_ENABLED] ?: true,
       onboardingDismissed = prefs[Keys.ONBOARDING_DISMISSED] ?: false,
       walkthroughCompleted = prefs[Keys.WALKTHROUGH_COMPLETED] ?: false,
       quickActionsDiscovered = prefs[Keys.QUICK_ACTIONS_DISCOVERED] ?: false,
@@ -324,6 +326,10 @@ class PreferencesRepository(private val context: Context) {
 
   suspend fun setAccessibilityLockDeclined(declined: Boolean) {
     dataStore.edit { it[Keys.ACCESSIBILITY_LOCK_DECLINED] = declined }
+  }
+
+  suspend fun setLiveCallBannerEnabled(enabled: Boolean) {
+    dataStore.edit { it[Keys.LIVE_CALL_BANNER_ENABLED] = enabled }
   }
 
   suspend fun setOnboardingDismissed(dismissed: Boolean) {

@@ -46,16 +46,24 @@ class ExampleRobolectricTest {
     assertFalse(requested.contains(android.Manifest.permission.REQUEST_DELETE_PACKAGES))
     assertFalse(requested.contains(android.Manifest.permission.INTERNET))
 
-    // Verify ONLY the narrowly scoped non-exported GlissLockAccessibilityService is declared
+    assertFalse(requested.contains(android.Manifest.permission.SYSTEM_ALERT_WINDOW))
+    assertFalse(requested.contains(android.Manifest.permission.READ_CALL_LOG))
+    assertFalse(requested.contains(android.Manifest.permission.READ_PHONE_STATE))
+    assertFalse(requested.contains(android.Manifest.permission.CALL_PHONE))
+    assertFalse(requested.contains(android.Manifest.permission.QUERY_ALL_PACKAGES))
+
+    // Verify ONLY the two strictly scoped, optional system-helper services are declared
     val services = pkgInfo.services?.toList().orEmpty()
-    assertEquals("Expected exactly one scoped lock AccessibilityService", 1, services.size)
-    val lockService = services.single()
-    assertEquals("com.example.platform.GlissLockAccessibilityService", lockService.name)
+    assertEquals("Expected two scoped optional system services", 2, services.size)
+    val byName = services.associateBy { it.name }
+
+    val lockService = byName.getValue("com.example.platform.GlissLockAccessibilityService")
     assertFalse("Accessibility service must not be exported", lockService.exported)
     assertEquals(android.Manifest.permission.BIND_ACCESSIBILITY_SERVICE, lockService.permission)
 
-    val servicePermissions = services.mapNotNull { it.permission }
-    assertFalse(servicePermissions.contains(android.Manifest.permission.BIND_NOTIFICATION_LISTENER_SERVICE))
+    val callService = byName.getValue("com.example.platform.GlissCallListenerService")
+    assertTrue("NotificationListenerService must be exported with BIND_NOTIFICATION_LISTENER_SERVICE", callService.exported)
+    assertEquals(android.Manifest.permission.BIND_NOTIFICATION_LISTENER_SERVICE, callService.permission)
 
     val receiverPermissions = pkgInfo.receivers?.mapNotNull { it.permission }.orEmpty()
     assertFalse(receiverPermissions.contains(android.Manifest.permission.BIND_DEVICE_ADMIN))

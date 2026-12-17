@@ -106,6 +106,7 @@ fun SettingsScreen(
   onOpenAccessibilityLockSetup: () -> Unit,
   onOpenLockScreenSettings: () -> Unit,
   onOpenSystemNavigationSettings: () -> Unit = {},
+  onOpenCallCompatibility: () -> Unit = {},
   onRequestDefaultHome: () -> Unit,
   onStartWalkthrough: () -> Unit,
   onClose: () -> Unit
@@ -408,6 +409,17 @@ fun SettingsScreen(
 
         // SYSTEM INTEGRATION
         SectionBlock(title = "System Integration") {
+          NavigationPreferenceRow(
+            title = stringResource(R.string.call_compat_title),
+            subtitle = if (uiState.isCallListenerEnabled) {
+              stringResource(R.string.call_compat_subtitle_active)
+            } else {
+              stringResource(R.string.call_compat_subtitle_setup)
+            },
+            testTag = "settings_call_compat_row",
+            onClick = onOpenCallCompatibility
+          )
+          DividerLine()
           NavigationPreferenceRow(
             title = "Linked Lock Screen App",
             subtitle = uiState.linkedLockApp?.let {

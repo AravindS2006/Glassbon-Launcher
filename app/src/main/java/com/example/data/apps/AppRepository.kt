@@ -262,9 +262,13 @@ class AppRepository(
     }
 
     val component = ComponentName(app.packageName, app.activityName)
+    val preserveTask = isCallingPackage(app.packageName)
     val launched = try {
       val launchIntent = Intent.makeMainActivity(component).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        addFlags(
+          if (preserveTask) Intent.FLAG_ACTIVITY_NEW_TASK
+          else Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+        )
       }
       callerContext.startActivity(launchIntent)
       true
@@ -283,6 +287,50 @@ class AppRepository(
       lastLaunchElapsedMs = now
     }
     return launched
+  }
+
+  private fun isCallingPackage(pkg: String): Boolean {
+    return pkg in CALLING_PACKAGES ||
+      pkg.contains("dialer", ignoreCase = true) ||
+      pkg.contains("incallui", ignoreCase = true)
+  }
+
+  private companion object {
+    val CALLING_PACKAGES = setOf(
+      "com.whatsapp",
+      "com.whatsapp.w4b",
+      "org.telegram.messenger",
+      "org.telegram.messenger.web",
+      "com.google.android.apps.tachyon",
+      "org.thoughtcrime.securesms",
+      "com.truecaller",
+      "com.google.android.dialer",
+      "com.android.dialer",
+      "com.vivo.dialer",
+      "com.samsung.android.dialer",
+      "com.oneplus.dialer"
+    )
+  }
+
+  /**
+   * Brings an app (such as Phone, WhatsApp, or Telegram during a ringing/ongoing call) to the
+   * foreground without [Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED] so an active InCall/VoIP
+   * screen is never reset to the main tab.
+   */
+  fun launchPackageResumingExistingTask(packageName: String, callerContext: Context = context): Boolean {
+    val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)?.apply {
+      flags = Intent.FLAG_ACTIVITY_NEW_TASK
+    } ?: return false
+    return runCatching {
+      callerContext.startActivity(launchIntent)
+      true
+    }.getOrElse {
+      runCatching {
+        val component = launchIntent.component ?: return@getOrElse false
+        launcherApps?.startMainActivity(component, Process.myUserHandle(), null, null)
+        true
+      }.getOrDefault(false)
+    }
   }
 
   private fun launchViaFallbacks(

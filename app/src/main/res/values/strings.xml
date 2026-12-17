@@ -69,4 +69,27 @@
     <string name="accessibility_disclosure_footnote">If you decline, the bottom-right button switches to Gliss Preferences (⚙). You can enable Screen Lock anytime in Preferences.</string>
     <string name="accessibility_disclosure_allow">Allow in Settings</string>
     <string name="accessibility_disclosure_decline">Not Now</string>
+    <string name="call_listener_service_label">Gliss Live Call Banner</string>
+    <string name="call_banner_incoming">Incoming call</string>
+    <string name="call_banner_ongoing">Ongoing call</string>
+    <string name="call_banner_screening">Screening call</string>
+    <string name="call_banner_answer">Answer</string>
+    <string name="call_banner_open">Open</string>
+    <string name="cd_call_answer">Answer call</string>
+    <string name="cd_call_decline">Decline or end call</string>
+    <string name="cd_call_open">Open call screen</string>
+    <string name="call_compat_title">Calls &amp; Pop-ups</string>
+    <string name="call_compat_subtitle_active">Live Call Banner active — ringing Phone &amp; WhatsApp calls show on Home</string>
+    <string name="call_compat_subtitle_setup">Fix hidden Phone / WhatsApp incoming call screens &amp; enable Live Call Banner</string>
+    <string name="call_disclosure_eyebrow">NOTIFICATION ACCESS DISCLOSURE</string>
+    <string name="call_disclosure_title">Enable Live Call Banner</string>
+    <string name="call_disclosure_body">When an OEM ROM blocks incoming Phone or WhatsApp call pop-ups over a third-party Home screen, Gliss can display an interactive Live Call Capsule right on your Home &amp; Library so you can Answer, Decline, or open the call screen in one tap.</string>
+    <string name="call_disclosure_bullet_scope">Reads ONLY active call alerts (CATEGORY_CALL) for caller label and Answer/Open buttons.</string>
+    <string name="call_disclosure_bullet_privacy">Ignores all messages, OTPs, chats, emails, and notifications; nothing is saved or logged.</string>
+    <string name="call_disclosure_bullet_offline">100% on-device and offline with zero internet permission.</string>
+    <string name="call_disclosure_allow">Allow in Settings</string>
+    <string name="call_disclosure_decline">Not Now</string>
+    <string name="call_compat_notifications_btn">Pop-up</string>
+    <string name="call_compat_fullscreen_btn">Full-Screen</string>
+    <string name="call_compat_app_info_btn">App Info</string>
 </resources>

@@ -110,6 +110,7 @@ import com.example.data.apps.AppIndexHelper
 import com.example.data.apps.AppInfo
 import com.example.data.preferences.AlphabetFocusBlur
 import com.example.data.preferences.TypographyStyle
+import com.example.platform.ActiveCallInfo
 import com.example.ui.DrawerRowItem
 import com.example.ui.LauncherUiState
 import com.example.ui.components.AlphabetRail
@@ -118,6 +119,7 @@ import com.example.ui.components.FAVORITES_INDEX_KEY
 import com.example.ui.components.FloatingCircleButton
 import com.example.ui.components.GlassSurface
 import com.example.ui.components.LeftAlphabetEdgeSensor
+import com.example.ui.components.LiveCallBanner
 import com.example.ui.components.MistAppIcon
 import com.example.ui.components.rememberAlphabetRailController
 import com.example.ui.theme.EditorialDisplayFontFamily
@@ -152,6 +154,9 @@ fun AppDrawerScreen(
   onSearchActiveChange: (Boolean) -> Unit,
   onSearchQueryChange: (String) -> Unit,
   onCloseDrawer: () -> Unit,
+  onOpenCall: (ActiveCallInfo) -> Unit = {},
+  onAnswerCall: (ActiveCallInfo) -> Unit = {},
+  onDeclineCall: (ActiveCallInfo) -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   val prefs = uiState.preferences
@@ -743,6 +748,16 @@ fun AppDrawerScreen(
           }
         }
     ) {
+      LiveCallBanner(
+        activeCall = uiState.activeCall,
+        reducedMotion = effectiveReducedMotion,
+        lowPowerMode = effectiveLowEffects,
+        onOpenCall = onOpenCall,
+        onAnswerCall = onAnswerCall,
+        onDeclineCall = onDeclineCall,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 2.dp)
+      )
+
       AnimatedContent(
         targetState = uiState.isSearchActive,
         transitionSpec = {

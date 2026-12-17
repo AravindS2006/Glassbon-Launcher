@@ -89,6 +89,7 @@ data class LauncherPreferences(
   val quickActionMode: QuickActionMode = QuickActionMode.LOCK_SCREEN,
   val lockAppComponentKey: String? = null,
   val accessibilityLockDeclined: Boolean = false,
+  val liveCallBannerEnabled: Boolean = true,
   val onboardingDismissed: Boolean = false,
   val walkthroughCompleted: Boolean = false,
   val quickActionsDiscovered: Boolean = false,

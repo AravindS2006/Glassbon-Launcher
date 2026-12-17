@@ -29,7 +29,11 @@ import com.example.data.preferences.QuickActionMode
 import com.example.data.preferences.TypographyStyle
 import com.example.data.wallpaper.ProcessedWallpaper
 import com.example.data.wallpaper.WallpaperProcessor
+import com.example.platform.ActiveCallInfo
+import com.example.platform.CallCompatibilityHelper
+import com.example.platform.CallStateRegistry
 import com.example.platform.DefaultLauncherHelper
+import com.example.platform.GlissCallListenerService
 import com.example.platform.GlissLockAccessibilityService
 import com.example.platform.LockScreenAppHelper
 import com.example.platform.SystemActionsHelper
@@ -119,12 +123,16 @@ data class LauncherUiState(
   val showQuickActions: Boolean = false,
   val showLockAppPickerDialog: Boolean = false,
   val showAccessibilityDisclosureDialog: Boolean = false,
+  val showCallCompatibilityDialog: Boolean = false,
+  val showCallBannerDisclosureDialog: Boolean = false,
   val showWalkthrough: Boolean = false,
   val walkthroughStep: Int = 0,
   val activeOverlay: LauncherOverlay = LauncherOverlay.NONE,
   val contextMenuApp: AppInfo? = null,
   val isDefaultLauncher: Boolean = false,
   val isAccessibilityLockEnabled: Boolean = false,
+  val isCallListenerEnabled: Boolean = false,
+  val activeCall: ActiveCallInfo? = null,
   val linkedLockApp: AppInfo? = null,
   val suggestedLockApps: List<AppInfo> = emptyList(),
   val preferences: LauncherPreferences = LauncherPreferences(),
@@ -163,6 +171,8 @@ private data class TransientUiState(
   val showQuickActions: Boolean = false,
   val showLockAppPickerDialog: Boolean = false,
   val showAccessibilityDisclosureDialog: Boolean = false,
+  val showCallCompatibilityDialog: Boolean = false,
+  val showCallBannerDisclosureDialog: Boolean = false,
   val launchLockAppAfterPick: Boolean = false,
   val showWalkthrough: Boolean = false,
   val walkthroughStep: Int = 0,
@@ -172,6 +182,7 @@ private data class TransientUiState(
   val contextMenuApp: AppInfo? = null,
   val isDefaultLauncher: Boolean = false,
   val isAccessibilityLockEnabled: Boolean = false,
+  val isCallListenerEnabled: Boolean = false,
   val statusMessage: String? = null
 )
 
@@ -188,7 +199,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
   private val transientState = MutableStateFlow(
     TransientUiState(
       isDefaultLauncher = DefaultLauncherHelper.isDefaultLauncher(appContext),
-      isAccessibilityLockEnabled = GlissLockAccessibilityService.isServiceEnabled(appContext)
+      isAccessibilityLockEnabled = GlissLockAccessibilityService.isServiceEnabled(appContext),
+      isCallListenerEnabled = GlissCallListenerService.isListenerEnabled(appContext)
     )
   )
   private val wallpaperState = MutableStateFlow(
@@ -328,13 +340,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     derivedAppsFlow,
     effectivePreferences,
     wallpaperState,
-    transientState
-  ) { derived, prefs, wallpaper, transient ->
+    transientState,
+    CallStateRegistry.activeCalls
+  ) { derived, prefs, wallpaper, transient, activeCalls ->
     val searchResults = if (transient.isSearchActive) {
       AppIndexHelper.filterApps(derived.visibleApps, transient.searchQuery)
     } else {
       emptyList()
     }
+    val visibleActiveCall = if (prefs.liveCallBannerEnabled) activeCalls.firstOrNull() else null
 
     LauncherUiState(
       isLoading = derived.loading,
@@ -355,12 +369,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
       showQuickActions = transient.showQuickActions,
       showLockAppPickerDialog = transient.showLockAppPickerDialog,
       showAccessibilityDisclosureDialog = transient.showAccessibilityDisclosureDialog,
+      showCallCompatibilityDialog = transient.showCallCompatibilityDialog,
+      showCallBannerDisclosureDialog = transient.showCallBannerDisclosureDialog,
       showWalkthrough = transient.showWalkthrough,
       walkthroughStep = transient.walkthroughStep,
       activeOverlay = transient.activeOverlay,
       contextMenuApp = transient.contextMenuApp,
       isDefaultLauncher = transient.isDefaultLauncher,
       isAccessibilityLockEnabled = transient.isAccessibilityLockEnabled,
+      isCallListenerEnabled = transient.isCallListenerEnabled,
+      activeCall = visibleActiveCall,
       linkedLockApp = derived.linkedLockApp,
       suggestedLockApps = derived.suggestedLockApps,
       preferences = prefs,
@@ -617,12 +635,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     viewModelScope.launch(Dispatchers.IO) {
       val isDefault = knownDefaultLauncher ?: DefaultLauncherHelper.isDefaultLauncher(appContext)
       val accessibilityEnabled = GlissLockAccessibilityService.isServiceEnabled(appContext)
+      val callListenerEnabled = GlissCallListenerService.isListenerEnabled(appContext)
       val current = transientState.value
-      if (current.isDefaultLauncher != isDefault || current.isAccessibilityLockEnabled != accessibilityEnabled) {
+      if (current.isDefaultLauncher != isDefault ||
+        current.isAccessibilityLockEnabled != accessibilityEnabled ||
+        current.isCallListenerEnabled != callListenerEnabled
+      ) {
         transientState.update {
           it.copy(
             isDefaultLauncher = isDefault,
-            isAccessibilityLockEnabled = accessibilityEnabled
+            isAccessibilityLockEnabled = accessibilityEnabled,
+            isCallListenerEnabled = callListenerEnabled
           )
         }
       }
@@ -644,6 +667,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         showQuickActions = false,
         showLockAppPickerDialog = false,
         showAccessibilityDisclosureDialog = false,
+        showCallCompatibilityDialog = false,
+        showCallBannerDisclosureDialog = false,
         launchLockAppAfterPick = false,
         showWalkthrough = false,
         activeOverlay = LauncherOverlay.NONE,
@@ -1034,6 +1059,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun launchApp(app: AppInfo, context: Context = appContext) {
+    // If the tapped app currently owns an active/ringing call notification, bring the active
+    // call UI forward instead of resetting the task to the main dialpad or chat tab.
+    val matchingActiveCall = uiState.value.activeCall?.takeIf { it.packageName == app.packageName }
+    if (matchingActiveCall != null) {
+      val resumed = CallCompatibilityHelper.sendCallPendingIntent(
+        context = context,
+        pendingIntent = matchingActiveCall.bestOpenIntent,
+        fallbackPackage = app.packageName,
+        allowPackageFallback = false
+      ) || appRepository.launchPackageResumingExistingTask(app.packageName, context)
+      if (resumed) return
+    }
+
     val launched = appRepository.launchApp(app, context)
     if (launched) {
       // Defer DataStore persistence slightly on IO so disk I/O & state rebuild never contend
@@ -1047,6 +1085,120 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         it.copy(statusMessage = "${app.label} is unavailable.")
       }
     }
+  }
+
+  fun openCallFromBanner(call: ActiveCallInfo, context: Context = appContext) {
+    val opened = CallCompatibilityHelper.sendCallPendingIntent(
+      context = context,
+      pendingIntent = call.bestOpenIntent,
+      fallbackPackage = call.packageName,
+      allowPackageFallback = false
+    ) || appRepository.launchPackageResumingExistingTask(call.packageName, context)
+    if (!opened) {
+      transientState.update {
+        it.copy(statusMessage = "Could not open ${call.appLabel} call screen.")
+      }
+    }
+  }
+
+  fun answerCallFromBanner(call: ActiveCallInfo, context: Context = appContext) {
+    val answered = CallCompatibilityHelper.sendCallPendingIntent(
+      context = context,
+      pendingIntent = call.answerIntent,
+      fallbackPackage = call.packageName,
+      allowPackageFallback = false
+    )
+    if (!answered) {
+      openCallFromBanner(call, context)
+    }
+  }
+
+  fun declineCallFromBanner(call: ActiveCallInfo, context: Context = appContext) {
+    val declined = CallCompatibilityHelper.sendCallPendingIntent(
+      context = context,
+      pendingIntent = call.declineIntent,
+      fallbackPackage = call.packageName,
+      allowPackageFallback = false
+    )
+    if (declined) {
+      CallStateRegistry.removeByKey(call.key)
+    } else {
+      openCallFromBanner(call, context)
+    }
+  }
+
+  fun openCallCompatibilityDialog() {
+    val listenerEnabled = GlissCallListenerService.isListenerEnabled(appContext)
+    transientState.update {
+      it.copy(
+        showCallCompatibilityDialog = true,
+        isCallListenerEnabled = listenerEnabled
+      )
+    }
+  }
+
+  fun dismissCallCompatibilityDialog() {
+    transientState.update { it.copy(showCallCompatibilityDialog = false) }
+  }
+
+  fun requestCallListenerSetup(context: Context = appContext) {
+    val enabled = GlissCallListenerService.isListenerEnabled(context)
+    transientState.update { it.copy(isCallListenerEnabled = enabled) }
+    if (enabled) {
+      val opened = runCatching {
+        context.startActivity(GlissCallListenerService.createNotificationListenerSettingsIntent(context))
+      }.isSuccess
+      if (!opened) {
+        transientState.update { it.copy(statusMessage = "Notification Access settings unavailable.") }
+      }
+    } else {
+      transientState.update {
+        it.copy(
+          showCallCompatibilityDialog = false,
+          showCallBannerDisclosureDialog = true
+        )
+      }
+    }
+  }
+
+  fun acceptCallBannerDisclosure(context: Context = appContext) {
+    transientState.update { it.copy(showCallBannerDisclosureDialog = false) }
+    val opened = runCatching {
+      context.startActivity(GlissCallListenerService.createNotificationListenerSettingsIntent(context))
+    }.isSuccess
+    if (!opened) {
+      transientState.update { it.copy(statusMessage = "Could not open Notification Access settings.") }
+    } else {
+      transientState.update {
+        it.copy(statusMessage = "Find \"Gliss Launcher\" and turn ON Notification access")
+      }
+    }
+  }
+
+  fun declineCallBannerDisclosure() {
+    transientState.update { it.copy(showCallBannerDisclosureDialog = false) }
+  }
+
+  fun openCallAppNotificationSettings(context: Context = appContext, packageName: String) {
+    if (!CallCompatibilityHelper.openAppNotificationSettings(context, packageName)) {
+      transientState.update { it.copy(statusMessage = "Notification settings unavailable.") }
+    }
+  }
+
+  fun openCallAppFullScreenSettings(context: Context = appContext, packageName: String) {
+    if (!CallCompatibilityHelper.openFullScreenOrNotificationSettings(context, packageName)) {
+      transientState.update { it.copy(statusMessage = "Full-screen alert settings unavailable.") }
+    }
+  }
+
+  fun openPackageAppInfo(context: Context = appContext, packageName: String) {
+    if (!CallCompatibilityHelper.openAppInfoSettings(context, packageName)) {
+      transientState.update { it.copy(statusMessage = "App Info unavailable.") }
+    }
+  }
+
+  fun setLiveCallBannerEnabled(enabled: Boolean) {
+    viewModelScope.launch { preferencesRepository.setLiveCallBannerEnabled(enabled) }
   }
 
   fun clearStatusMessage() {
